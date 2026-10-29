@@ -18,13 +18,18 @@ limitation (matching by parent_ids only), as Phase 2.
 from __future__ import annotations
 
 from contextvars import ContextVar
-from typing import Any, Optional, Union
+from datetime import datetime
+from typing import Any, Callable, Dict, List, Optional, Union
 
 from warrant_core import (
     CompensationObligation,
     DischargeOutcome,
+    DurableOperationError,
     EpistemicClass,
+    OperationState,
+    OperationStatus,
     Origin,
+    ResolutionOutcome,
     ReversibilityClass,
     SourceKind,
     TransitiveCompensationObligation,
@@ -32,10 +37,15 @@ from warrant_core import (
     compute_frontier,
     create_warrant,
     discharge_obligation,
+    find_operations,
     find_transitive_obligations,
+    find_unknown_outcome_obligations,
+    reconcile_operation,
+    resolve_operation,
 )
 from warrant_runtime import ReplayEffectExecutor
 
+from .durable import Reconciler, registered_reconciler
 from .traced import Traced
 
 _current_session: ContextVar[Optional["SevenboxSession"]] = ContextVar("sevenbox_session", default=None)
@@ -61,6 +71,7 @@ class SevenboxSession:
     ) -> None:
         self.store = store if store is not None else WarrantStore()
         self.mode = "replay" if replay_from is not None else "live"
+        self.replay_from = replay_from
         self._replay_executor = (
             ReplayEffectExecutor(reference_store=replay_from) if replay_from is not None else None
         )
@@ -96,7 +107,111 @@ class SevenboxSession:
         return compute_frontier(self.store)
 
     def obligations(self):
-        return find_transitive_obligations(self.store)
+        """Everything owed: compensation obligations on recorded irreversible
+        actions, plus -- when durable operations are in use -- obligations on
+        attempted operations whose outcome is unknown and whose justification
+        has since been corrected (warrant_core.UnknownOutcomeObligation).
+        Those are settled by reconciling the operation (recover()), not by
+        discharging."""
+        return find_transitive_obligations(self.store) + find_unknown_outcome_obligations(self.store)
+
+    def operations(self) -> List[OperationStatus]:
+        """Every durable operation in this session's store, with its derived state."""
+        return find_operations(self.store)
+
+    def recover(
+        self,
+        reconcilers: Optional[Dict[str, Reconciler]] = None,
+        *,
+        now: Optional[datetime] = None,
+    ) -> List[OperationStatus]:
+        """Reconcile every attempted durable operation with its target system,
+        using the reconciler registered for it (@reconciler) -- or, when
+        `reconcilers` (operation name -> Reconciler) is given, only those.
+        Run this after a restart, before anything is tried again.
+
+        Returns the status of every operation that wasn't confirmed before the
+        call, after reconciling. An operation with no reconciler is left
+        attempted. A reconciler that raises leaves its operation attempted and
+        propagates the exception: that's a failure to reach the target, not
+        an answer, so recover() can simply run again later."""
+        results: List[OperationStatus] = []
+        for status in find_operations(self.store):
+            if status.state in (OperationState.CONFIRMED, OperationState.CONFIRMED_ABSENT):
+                continue
+            if status.state == OperationState.ATTEMPTED:
+                checker = (
+                    reconcilers.get(status.operation) if reconcilers is not None
+                    else registered_reconciler(status.operation)
+                )
+                if checker is not None:
+                    clock = status.attempt_clock
+                    request = clock.effect_record.request.get("request") if clock else None
+                    status = reconcile_operation(
+                        self.store, status.operation_id,
+                        checker(status.operation_id, request),
+                        reconciler=checker.operation,
+                        idempotency_window=checker.idempotency_window,
+                        authoritative=checker.authoritative, now=now,
+                    )
+            results.append(status)
+        return results
+
+    def resolve_operation(
+        self,
+        operation_id: str,
+        outcome: ResolutionOutcome,
+        reason: str,
+        *,
+        evidence: Optional[Traced] = None,
+        result: Any = None,
+        source_kind: SourceKind = SourceKind.HUMAN,
+        epistemic: Optional[EpistemicClass] = None,
+    ) -> OperationStatus:
+        """A person's decision about an unresolved operation -- thin wrapper over
+        warrant_core.resolve_operation(), which holds the rules."""
+        return resolve_operation(
+            self.store, operation_id, outcome, reason,
+            evidence_id=evidence.warrant_id if evidence is not None else None,
+            result=result, source_kind=source_kind, epistemic=epistemic,
+            origin=self.origin,
+        )
+
+    def compensate(
+        self,
+        obligation: Union[CompensationObligation, TransitiveCompensationObligation],
+        action: Callable[..., Optional[Traced]],
+        *args: Any,
+        reason: str,
+        **kwargs: Any,
+    ) -> Traced:
+        """Run a durable compensating `action` and discharge `obligation` with
+        its outcome as evidence. With no arguments, `action` is called with the
+        decision being compensated.
+
+        Safe to call again after a crash: once the action is confirmed, a
+        second call answers from its record instead of acting twice, then
+        discharges (idempotently). If the action's outcome is still unknown,
+        this raises OperationAttemptedError -- run recover() first."""
+        if not getattr(action, "durable", False):
+            raise TypeError(
+                "compensate() needs a durable action (@tool(durable=True, identity=...)): "
+                "a compensating call that isn't durable can't be told apart from one "
+                "that never ran if the process dies after it."
+            )
+        if not args and not kwargs:
+            target = (
+                obligation.target if isinstance(obligation, CompensationObligation)
+                else obligation.irreversible
+            )
+            args = (Traced(target.content, target.id),)
+        evidence = action(*args, **kwargs)
+        if evidence is None:
+            raise DurableOperationError(
+                "The compensating action returned None, so there's no recorded outcome "
+                "to cite as evidence. Return a value describing what it did."
+            )
+        return self.discharge(obligation, DischargeOutcome.COMPENSATED, reason, evidence=evidence)
 
     def discharge(
         self,

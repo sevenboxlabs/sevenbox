@@ -89,6 +89,11 @@ const BROWSER_FILTERS = [
     predicate: (w) => w.replay_available.degraded,
   },
   {
+    id: "outcome-unknown", label: "Outcome unknown", group: "attention",
+    description: "a durable operation that was attempted and whose result isn't confirmed -- it needs reconciling, or a person to resolve it, before it can run again.",
+    predicate: (w) => Boolean(w.operation && w.operation.outcome_unknown),
+  },
+  {
     id: "replay-unavailable", label: "Replay unavailable", group: "attention",
     description: "a decision that cannot be reproduced from replay at all.",
     predicate: (w) => !w.replay_available.available,
@@ -716,6 +721,7 @@ const ALERT_NAVIGATION = {
   compensation_backlog: { panel: "compensation" },
   frontier_conflicts: { panel: "frontier" },
   replay_degraded: { panel: "decision-browser", browserFilter: "replay-degraded" },
+  operations_unconfirmed: { panel: "decision-browser", browserFilter: "outcome-unknown" },
 };
 
 // Sequence 6 polish: a category tag and an icon per signal *name* (the
@@ -727,11 +733,13 @@ const SIGNAL_CATEGORY_LABEL = {
   compensation_backlog: "Compensation",
   replay_degraded: "Replay Integrity",
   frontier_conflicts: "Frontier Conflict",
+  operations_unconfirmed: "Durable Operation",
 };
 const SIGNAL_ICON_PATH = {
   compensation_backlog: '<path d="M3 10h10a5 5 0 0 1 5 5v1"/><path d="M7 6 3 10l4 4"/>',
   replay_degraded: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>',
   frontier_conflicts: '<path d="M10.3 3.9 2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  operations_unconfirmed: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
 };
 // One line of static, honest copy per overall status -- describes what the
 // status *means*, not a fact pulled from data (no count, no timestamp).
@@ -1076,11 +1084,19 @@ function renderDecisionBrowser(data) {
     ? matches
         .map((w) => {
           const selected = w.id === selectedWarrantId ? " browser-row-selected" : "";
+          // A durable operation's Intent reads as the operation it stands
+          // for (name + derived state, both from warrant_core), not as the
+          // bookkeeping JSON its content holds.
+          const label = w.operation
+            ? `${w.operation.operation} · operation ${w.operation.operation_id.slice(0, 8)}`
+            : shortContent(w.content);
+          const flags = [w.operation ? w.operation.state.replace(/_/g, " ") : "", w.is_live ? "" : "superseded"]
+            .filter(Boolean).join(" · ");
           return `
             <div class="browser-row${selected}" data-warrant-id="${w.id}">
               <span class="browser-row-kind kind-badge kind-${w.source_kind}">${w.source_kind}</span>
-              <span class="browser-row-content">${escapeHtml(shortContent(w.content))}</span>
-              <span class="browser-row-flags">${w.is_live ? "" : "superseded"}</span>
+              <span class="browser-row-content">${escapeHtml(label)}</span>
+              <span class="browser-row-flags">${escapeHtml(flags)}</span>
             </div>
           `;
         })

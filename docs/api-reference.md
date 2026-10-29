@@ -160,6 +160,77 @@ evidence=None)`, where `evidence` is a `Traced` instead of a raw id.
 See `examples/discharge_obligation.py` for a complete walkthrough of
 both outcomes.
 
+## Durable operations
+
+A durable operation records its intent before the external call, so a
+process that dies between the call and its record leaves something to
+reconcile against instead of nothing. Everything is an ordinary Warrant;
+states are derived, never stored.
+
+```python
+status = operation_status(store, operation_id)     # -> OperationStatus
+statuses = find_operations(store)                   # every durable operation
+owed = find_unknown_outcome_obligations(store)     # -> list[UnknownOutcomeObligation]
+```
+
+`OperationStatus.state` is one of:
+
+| State | Meaning | What happens on a re-run |
+| --- | --- | --- |
+| `attempted` | The intent is recorded and the outcome isn't | Refused until reconciled |
+| `confirmed` | The outcome is recorded | Answered from the record, no call |
+| `confirmed_absent` | Confirmed it never happened | Retried, same operation id |
+| `unresolved` | Reconciliation couldn't confirm either way | Refused until a person resolves it |
+| `conflicting` | Records say both that it happened and that it didn't | Refused; never resolved automatically |
+
+**Operation id.** `compute_operation_id()` hashes exactly what the
+caller declared as the operation's identity: the operation name, the
+identity field values, the source kind, and the intended reversibility.
+Nothing outside the identity reaches it. A Warrant-backed value counts by
+its value, not by which Warrant it came from: re-reading the same order
+after a restart produces a new Warrant (a new read timestamp) and must
+still be the same operation, or the action happens twice. With
+`count_provenance=True` (`identity_provenance=True` in the SDK) the
+Warrants behind the identity values count too, for an operation that is
+genuinely different when it comes from a different decision. A volatile
+field anywhere upstream of them then changes the id.
+
+**Lifecycle.** `begin_operation()` commits the intent and an attempt
+clock (the time the attempt started) before returning. It refuses a
+store whose `is_persistent` is false. `record_outcome()` saves what the
+call returned. `reconcile_operation()` records what the target system
+said about an attempted operation:
+
+- `Found(response)` records the outcome.
+- `NotFound()` records that it never happened. This is trusted only from
+  an authoritative reconciler, within `idempotency_window` of the
+  attempt, or when no attempt clock was written (then the call was never
+  made). Otherwise it is treated as `Unknown`, because an expired
+  idempotency key (24 hours for Stripe) doesn't prove the operation
+  never happened.
+- `Unknown(reason)` leaves the operation unresolved.
+
+`resolve_operation(store, operation_id, ResolutionOutcome.OCCURRED |
+DID_NOT_OCCUR, reason)` is a person's decision about an unresolved
+operation. It supersedes the unresolved record.
+
+**Obligations.** While an operation's outcome is unknown and its action
+isn't `PURE`, a correction to anything it depended on yields an
+`UnknownOutcomeObligation`. Settle it by reconciling, not discharging:
+`discharge_obligation()` refuses it. Once the outcome is confirmed, the
+ordinary obligation lands on the outcome.
+
+**Replay.** `replay_operation()` copies a confirmed operation's records
+from the replay source without calling anything. It errors on any other
+state rather than inventing an outcome.
+
+The SDK surface: `@tool(durable=True, identity=[...] | callable,
+identity_provenance=False)`,
+`current_operation_id()`, `@reconciler(fn_or_name,
+idempotency_window=..., authoritative=...)`, `session.recover()`,
+`session.operations()`, `session.resolve_operation(...)` and
+`session.compensate(obligation, action, reason=...)`.
+
 ## Replay and reconstruction
 
 ```python

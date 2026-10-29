@@ -69,8 +69,9 @@ WARRANT_KEYS = {
     "id", "short_id", "content", "source_kind", "epistemic", "reversibility",
     "effectful", "origin", "parent_ids", "child_ids", "supersedes_id",
     "superseded_by_ids", "layer", "order", "is_live", "effect_metadata",
-    "redaction_metadata", "replay_available", "compensation",
+    "redaction_metadata", "replay_available", "compensation", "operation",
 }
+OPERATION_KEYS = {"operation_id", "operation", "state", "outcome_unknown", "reason"}
 EFFECT_METADATA_KEYS = {"present", "request", "response", "source_name"}
 REDACTION_METADATA_KEYS = {"applied"}
 REPLAY_AVAILABLE_KEYS = {"available", "degraded", "reason"}
@@ -88,6 +89,7 @@ METRICS_KEYS = {
     "pending_compensation_count", "effectful_count", "replayable_count",
     "degraded_replay_count", "replayable_ratio", "redacted_count",
     "average_causal_depth", "source_kind_counts", "reversibility_counts",
+    "attempted_operation_count", "unresolved_operation_count",
 }
 HEALTH_KEYS = {"overall", "signals"}
 HEALTH_SIGNAL_KEYS = {"name", "status", "summary", "detail"}
@@ -130,6 +132,12 @@ def _assert_warrant_shape(w, label):
     assert isinstance(w["layer"], int) and w["layer"] >= 0
     assert isinstance(w["order"], int) and w["order"] >= 0
     assert isinstance(w["is_live"], bool)
+    if w["operation"] is not None:
+        _assert_exact_keys(w["operation"], OPERATION_KEYS, f"{label}.operation")
+        assert w["operation"]["state"] in {
+            "attempted", "confirmed", "confirmed_absent", "unresolved", "conflicting",
+        }
+        assert isinstance(w["operation"]["outcome_unknown"], bool)
 
     _assert_exact_keys(w["effect_metadata"], EFFECT_METADATA_KEYS, f"{label}.effect_metadata")
     assert isinstance(w["effect_metadata"]["present"], bool)
@@ -191,7 +199,7 @@ def _assert_graph_payload_shape(payload):
 
     _assert_exact_keys(payload["health"], HEALTH_KEYS, "health")
     assert payload["health"]["overall"] in VALID_HEALTH_STATUSES
-    assert len(payload["health"]["signals"]) == 3  # compensation_backlog, replay_degraded, frontier_conflicts
+    assert len(payload["health"]["signals"]) == 4  # compensation_backlog, replay_degraded, frontier_conflicts, operations_unconfirmed
     for s in payload["health"]["signals"]:
         _assert_exact_keys(s, HEALTH_SIGNAL_KEYS, "health.signals[]")
         assert s["status"] in VALID_HEALTH_STATUSES

@@ -172,6 +172,22 @@ def render_node_details(node: DecisionNode, *, order: int) -> Dict[str, Any]:
                 _render_discharge(d) for d in n.compensation_relationships.discharges
             ],
         },
+        "operation": _render_operation(n.operation),
+    }
+
+
+def _render_operation(status) -> Optional[Dict[str, Any]]:
+    """A durable operation's status, on its Intent node only. `outcome_unknown`
+    is warrant_core's judgment (OperationStatus.outcome_unknown), passed
+    through -- the client never decides which states count as unknown."""
+    if status is None:
+        return None
+    return {
+        "operation_id": status.operation_id,
+        "operation": status.operation,
+        "state": status.state.value,
+        "outcome_unknown": status.outcome_unknown,
+        "reason": status.reason,
     }
 
 
@@ -225,6 +241,8 @@ def render_health_summary(metrics: DecisionMetrics, health: DecisionHealth) -> D
             "average_causal_depth": metrics.average_causal_depth,
             "source_kind_counts": metrics.source_kind_counts,
             "reversibility_counts": metrics.reversibility_counts,
+            "attempted_operation_count": metrics.attempted_operation_count,
+            "unresolved_operation_count": metrics.unresolved_operation_count,
         },
         "health": {
             "overall": health.overall.value,

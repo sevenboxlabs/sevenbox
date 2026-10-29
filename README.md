@@ -27,16 +27,16 @@ every run your agent makes, with the causal graph above.
 Neither package is on PyPI yet. Both come from this repo.
 
 **1. Install the compiled `warrant-core` engine.** Go to this repo's
-[Releases page](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.1.1)
+[Releases page](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.0)
 and download the wheel matching your OS and Python version (3.10-3.13),
 then:
 
 ```bash
-pip install warrant_core-0.1.1-<your-platform-and-python-tag>.whl
+pip install warrant_core-0.2.0-<your-platform-and-python-tag>.whl
 ```
 
 Wheels are built for macOS (arm64), Linux (manylinux x86_64), and Windows
-(AMD64) — e.g. `warrant_core-0.1.1-cp312-cp312-macosx_11_0_arm64.whl` for
+(AMD64) — e.g. `warrant_core-0.2.0-cp312-cp312-macosx_11_0_arm64.whl` for
 macOS on Python 3.12, or `...-manylinux_2_17_x86_64.manylinux2014_x86_64.whl`
 for Linux, or `...-win_amd64.whl` for Windows.
 
@@ -52,7 +52,7 @@ Or, if you've already cloned it:
 pip install .
 ```
 
-pip resolves `sevenbox`'s `warrant-core>=0.1.1` requirement against the
+pip resolves `sevenbox`'s `warrant-core>=0.2.0` requirement against the
 wheel you installed in step 1 and won't try to reach PyPI for it.
 
 The first time you `import warrant_core`, you'll be shown its evaluation
@@ -110,12 +110,68 @@ Once discharged, it stops showing up as pending. See
 and [`docs/api-reference.md`](docs/api-reference.md) for both cases
 end to end.
 
+## Durable operations
+
+An ordinary call is recorded after it returns. If the process dies in
+between, the action happened and nothing says so: a re-run performs it
+again, and a later correction reports nothing to compensate. Durable
+calls record the intent first:
+
+```python
+from datetime import timedelta
+from sevenbox_sdk import (
+    Found, NotFound, current_operation_id, irreversible, reconciler, tool,
+)
+
+@irreversible
+@tool(durable=True, identity=["order_id", "amount"])
+def issue_refund(decision, order_id, amount, requested_at):
+    return payments.refund(order_id, amount, idempotency_key=current_operation_id())
+
+@reconciler(issue_refund, idempotency_window=timedelta(hours=24))
+def check_refund(operation_id, request):
+    found = payments.find_by_idempotency_key(operation_id)
+    return Found(found) if found else NotFound()
+```
+
+**Recommended for any action with financial effects.** Durable is opt-in
+(`durable=True`); without it a call behaves exactly as before.
+
+- `identity=` is required: the arguments that make one operation
+  different from another. Leave out volatile fields (timestamps,
+  request ids); they never reach the operation id. Two calls with the
+  same identity are the same operation, so the second one doesn't run.
+  It's answered from the record once the first is confirmed, and refused
+  while the first one's outcome is unknown. Identity values count by value:
+  an agent that re-reads the same order after a restart (a new record,
+  a new timestamp) still gets the same operation. Pass
+  `identity_provenance=True` only if the same values coming from a
+  different decision should be a different operation.
+- The intent is committed to the store before the call is made, so a
+  persistent store is required (`SqliteWarrantStore`). The in-memory
+  store is rejected.
+- After a restart, `session.recover()` asks each registered reconciler
+  whether an attempted operation happened. `Found` records the outcome,
+  `NotFound` allows a retry with the same operation id, and `Unknown`
+  leaves it for a person (`session.resolve_operation(...)`).
+- Idempotency keys don't last forever: Stripe keeps them for 24 hours.
+  Outside the window a `NotFound` no longer proves the operation never
+  happened, so it's treated as `Unknown`, unless the reconciler is
+  `authoritative=True`, meaning it reads the target system's own record
+  of what happened rather than a key cache.
+- `session.compensate(obligation, action, reason=...)` runs a durable
+  compensating action and discharges the obligation. It's safe to call
+  again after a crash.
+
+The Operations Center shows attempted and unresolved operations as an
+alert. See `docs/api-reference.md` for the full surface.
+
 ## Validation
 
 **222** tests in this repo, covering the SDK and all 14 adapters, pass
 against the real installed framework packages — no network, no API keys.
 The full suite, including `warrant_core`/`warrant_runtime` themselves
-(private, not in this repo), is **409** tests.
+(private, not in this repo), is **462** tests.
 
 ## See it running
 

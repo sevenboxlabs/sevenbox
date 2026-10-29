@@ -158,7 +158,9 @@ def test_render_health_summary_is_json_safe_and_never_reinterprets_status():
     # never recompute it from the raw counts.
     assert payload["health"]["overall"] == "critical"
     signal_names = {s["name"] for s in payload["health"]["signals"]}
-    assert signal_names == {"compensation_backlog", "replay_degraded", "frontier_conflicts"}
+    assert signal_names == {
+        "compensation_backlog", "replay_degraded", "frontier_conflicts", "operations_unconfirmed",
+    }
 
 
 def test_render_timeline_is_json_safe_and_passes_event_kind_through_unchanged():
