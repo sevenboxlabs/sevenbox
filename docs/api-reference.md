@@ -162,74 +162,133 @@ both outcomes.
 
 ## Durable operations
 
-A durable operation records its intent before the external call, so a
-process that dies between the call and its record leaves something to
-reconcile against instead of nothing. Everything is an ordinary Warrant;
-states are derived, never stored.
+A durable call records each attempt before it acts, so if the process dies
+between the action and its result being saved, the attempt can be checked
+with the target system instead of repeated. Use it for any call whose
+effect matters outside your process, especially anything that moves money.
+
+### Making a call durable
 
 ```python
-status = operation_status(store, operation_id)     # -> OperationStatus
-statuses = find_operations(store)                   # every durable operation
-owed = find_unknown_outcome_obligations(store)     # -> list[UnknownOutcomeObligation]
+from sevenbox_sdk import current_operation_id, irreversible, tool
+
+@irreversible
+@tool(durable=True, identity=["refund_request_id", "order_id", "amount"])
+def issue_refund(decision, refund_request_id, order_id, amount, requested_at):
+    return payments.refund(order_id, amount, idempotency_key=current_operation_id())
 ```
 
-`OperationStatus.state` is one of:
+- `durable=True` works on `@tool`, `@oracle` and `@human`. It isn't
+  available on `@derive`, which has no outside effect.
+- `identity=` is required with `durable=True`. Pass the names of the
+  arguments that make one operation different from another, or a function
+  that takes the call's arguments and returns a dict. Two calls to the same
+  function with the same identity are the same operation.
+- Leave out of the identity the values generated on each attempt, like a
+  timestamp or a per-call request id. Keep in any id from your business
+  that tells two legitimate operations apart, like a `refund_request_id`.
+  For example, two $50 refunds to order 4471 with `refund_request_id`
+  RR-101 and RR-102 are two operations, and both go out.
+- Identity values count by their value, so an agent that reads the same
+  order again after a restart still gets the same operation. Pass
+  `identity_provenance=True` if the same values coming from a different
+  decision should be a different operation.
+- Durable calls need a persistent store (`SqliteWarrantStore`). The
+  in-memory store is rejected with an error.
+- `current_operation_id()` returns the operation's id, and only works
+  inside a durable call. The id stays the same across retries and
+  restarts, so use it as the target system's idempotency key.
 
-| State | Meaning | What happens on a re-run |
+### States
+
+`session.operations()` lists every durable operation with its state.
+
+| State | What it means | What to do |
 | --- | --- | --- |
-| `attempted` | The intent is recorded and the outcome isn't | Refused until reconciled |
-| `confirmed` | The outcome is recorded | Answered from the record, no call |
-| `confirmed_absent` | Confirmed it never happened | Retried, same operation id |
-| `unresolved` | Reconciliation couldn't confirm either way | Refused until a person resolves it |
-| `conflicting` | Records say both that it happened and that it didn't | Refused; never resolved automatically |
+| `confirmed` | The action happened and its result is recorded. | Nothing. Calling it again returns the recorded result without acting. |
+| `attempted` | The call started and its result was never recorded, usually because the process stopped. It also shows while a call is still running. | Run `session.recover()`. Calling it again is refused until then. |
+| `confirmed_absent` | The target system confirmed the action never happened. | Call it again. It retries with the same operation id. |
+| `unresolved` | The reconciler couldn't tell whether the action happened. | Check the target system and record what you find with `session.resolve_operation()`. Calls are refused until then. |
+| `conflicting` | The records disagree about whether the action happened. | Check the target system before doing anything else. Sevenbox never settles this on its own and refuses new calls. Resolving it from the SDK isn't supported yet. |
 
-**Operation id.** `compute_operation_id()` hashes exactly what the
-caller declared as the operation's identity: the operation name, the
-identity field values, the source kind, and the intended reversibility.
-Nothing outside the identity reaches it. A Warrant-backed value counts by
-its value, not by which Warrant it came from: re-reading the same order
-after a restart produces a new Warrant (a new read timestamp) and must
-still be the same operation, or the action happens twice. With
-`count_provenance=True` (`identity_provenance=True` in the SDK) the
-Warrants behind the identity values count too, for an operation that is
-genuinely different when it comes from a different decision. A volatile
-field anywhere upstream of them then changes the id.
+A call that's refused raises `OperationAttemptedError`, with a message that
+says which of these cases it is.
 
-**Lifecycle.** `begin_operation()` commits the intent and an attempt
-clock (the time the attempt started) before returning. It refuses a
-store whose `is_persistent` is false. `record_outcome()` saves what the
-call returned. `reconcile_operation()` records what the target system
-said about an attempted operation:
+### Reconcilers
 
-- `Found(response)` records the outcome.
-- `NotFound()` records that it never happened. This is trusted only from
-  an authoritative reconciler, within `idempotency_window` of the
-  attempt, or when no attempt clock was written (then the call was never
-  made). Otherwise it is treated as `Unknown`, because an expired
-  idempotency key (24 hours for Stripe) doesn't prove the operation
-  never happened.
-- `Unknown(reason)` leaves the operation unresolved.
+```python
+from datetime import timedelta
+from sevenbox_sdk import Found, NotFound, reconciler
 
-`resolve_operation(store, operation_id, ResolutionOutcome.OCCURRED |
-DID_NOT_OCCUR, reason)` is a person's decision about an unresolved
-operation. It supersedes the unresolved record.
+@reconciler(issue_refund, idempotency_window=timedelta(hours=24))
+def check_refund(operation_id, request):
+    found = payments.find_by_idempotency_key(operation_id)
+    return Found(found) if found else NotFound()
+```
 
-**Obligations.** While an operation's outcome is unknown and its action
-isn't `PURE`, a correction to anything it depended on yields an
-`UnknownOutcomeObligation`. Settle it by reconciling, not discharging:
-`discharge_obligation()` refuses it. Once the outcome is confirmed, the
-ordinary obligation lands on the outcome.
+A reconciler tells Sevenbox whether an attempted operation happened.
+`session.recover()` calls it with the operation id and the call's recorded
+arguments (after redaction, and possibly `None`), and it returns one of
+three answers.
 
-**Replay.** `replay_operation()` copies a confirmed operation's records
-from the replay source without calling anything. It errors on any other
-state rather than inventing an outcome.
+- `Found(response)` means the action happened. `response` becomes the
+  call's result and the operation becomes `confirmed`.
+- `NotFound()` means the action didn't happen, and the operation becomes
+  `confirmed_absent`.
+- `Unknown(reason)` means the target system answered but couldn't settle
+  it, and the operation becomes `unresolved`.
 
-The SDK surface: `@tool(durable=True, identity=[...] | callable,
-identity_provenance=False)`,
-`current_operation_id()`, `@reconciler(fn_or_name,
-idempotency_window=..., authoritative=...)`, `session.recover()`,
-`session.operations()`, `session.resolve_operation(...)` and
-`session.compensate(obligation, action, reason=...)`.
+If the target system can't be reached at all, raise an exception instead.
+Nothing is recorded, the operation stays `attempted`, and you can run
+`session.recover()` again later. An operation with no reconciler also stays
+`attempted`.
+
+Idempotency keys don't last forever. Stripe, for example, keeps them for 24
+hours. Set `idempotency_window` to how long your target system remembers a
+key. Outside that window a `NotFound` no longer proves the action never
+happened, so Sevenbox treats it as `Unknown`. The exception is a reconciler
+marked `authoritative=True`, meaning it reads the target system's own record
+of what happened rather than a key cache. A reconciler that isn't
+authoritative has to set `idempotency_window`.
+
+### Resolving an operation by hand
+
+```python
+from sevenbox_sdk import ResolutionOutcome
+
+session.resolve_operation(
+    operation_id, ResolutionOutcome.OCCURRED,
+    reason="refund visible in the payments dashboard",
+    result={"refunded": "4471"},
+)
+```
+
+Use it on an `unresolved` operation, after checking the target system.
+`reason` is required. `OCCURRED` makes the operation `confirmed`, and
+`result` is what later calls get back. `DID_NOT_OCCUR` makes it
+`confirmed_absent`, so it can be retried. Resolving it again with the same
+answer does nothing, and a different answer is refused.
+
+### Corrections and compensation
+
+If a decision that an irreversible or compensable operation depended on is
+corrected while the operation's outcome is still unknown,
+`session.obligations()` includes an `UnknownOutcomeObligation` for it.
+Reconcile the operation first. If the action happened, an ordinary
+compensation obligation takes its place, and if it didn't, nothing is
+owed. These obligations can't be discharged directly.
+
+`session.compensate(obligation, action, reason=...)` runs a durable
+compensating action and discharges the obligation with the action's result
+as evidence. With no other arguments, `action` is called with the decision
+being compensated. The action has to be durable, and calling `compensate()`
+again after a crash doesn't repeat it.
+
+### Replay
+
+Replaying a session returns the recorded result of each confirmed operation
+without calling anything. Replay stops with an error on an operation whose
+outcome was never confirmed, instead of inventing one.
 
 ## Replay and reconstruction
 

@@ -52,7 +52,7 @@ Or, if you've already cloned it:
 pip install .
 ```
 
-pip resolves `sevenbox`'s `warrant-core>=0.2.0` requirement against the
+pip resolves `sevenbox`'s `warrant-core>=0.2.0,<0.3` requirement against the
 wheel you installed in step 1 and won't try to reach PyPI for it.
 
 The first time you `import warrant_core`, you'll be shown its evaluation
@@ -112,10 +112,10 @@ end to end.
 
 ## Durable operations
 
-An ordinary call is recorded after it returns. If the process dies in
-between, the action happened and nothing says so: a re-run performs it
-again, and a later correction reports nothing to compensate. Durable
-calls record the intent first:
+If the process dies right after an action goes out and before Sevenbox
+records it, an ordinary call leaves no trace of that action, and running
+the flow again performs it a second time. Durable calls prevent that. Mark
+any call with real effects as durable and give it an identity.
 
 ```python
 from datetime import timedelta
@@ -124,8 +124,8 @@ from sevenbox_sdk import (
 )
 
 @irreversible
-@tool(durable=True, identity=["order_id", "amount"])
-def issue_refund(decision, order_id, amount, requested_at):
+@tool(durable=True, identity=["refund_request_id", "order_id", "amount"])
+def issue_refund(decision, refund_request_id, order_id, amount, requested_at):
     return payments.refund(order_id, amount, idempotency_key=current_operation_id())
 
 @reconciler(issue_refund, idempotency_window=timedelta(hours=24))
@@ -134,44 +134,41 @@ def check_refund(operation_id, request):
     return Found(found) if found else NotFound()
 ```
 
-**Recommended for any action with financial effects.** Durable is opt-in
-(`durable=True`); without it a call behaves exactly as before.
+**We recommend durable calls for any action with financial effects.** They
+are opt in, and calls without `durable=True` behave exactly as before.
 
-- `identity=` is required: the arguments that make one operation
-  different from another. Leave out volatile fields (timestamps,
-  request ids); they never reach the operation id. Two calls with the
-  same identity are the same operation, so the second one doesn't run.
-  It's answered from the record once the first is confirmed, and refused
-  while the first one's outcome is unknown. Identity values count by value:
-  an agent that re-reads the same order after a restart (a new record,
-  a new timestamp) still gets the same operation. Pass
-  `identity_provenance=True` only if the same values coming from a
-  different decision should be a different operation.
-- The intent is committed to the store before the call is made, so a
-  persistent store is required (`SqliteWarrantStore`). The in-memory
+- **Identity.** `identity=` is required. List the arguments that make one
+  operation different from another. Leave out values generated on each
+  attempt, like a timestamp or a per-call request id. Keep in any id from
+  your business that tells two legitimate operations apart, like a
+  `refund_request_id`. Two calls with the same identity are the same
+  operation, so the second one never performs the action again. For
+  example, two $50 refunds to order 4471 with `refund_request_id` RR-101 and
+  RR-102 are two operations, and both go out.
+- **Store.** Durable calls need a persistent store (`SqliteWarrantStore`),
+  because the record of an attempt has to survive a crash. The in-memory
   store is rejected.
-- After a restart, `session.recover()` asks each registered reconciler
-  whether an attempted operation happened. `Found` records the outcome,
-  `NotFound` allows a retry with the same operation id, and `Unknown`
-  leaves it for a person (`session.resolve_operation(...)`).
-- Idempotency keys don't last forever: Stripe keeps them for 24 hours.
-  Outside the window a `NotFound` no longer proves the operation never
-  happened, so it's treated as `Unknown`, unless the reconciler is
-  `authoritative=True`, meaning it reads the target system's own record
-  of what happened rather than a key cache.
-- `session.compensate(obligation, action, reason=...)` runs a durable
-  compensating action and discharges the obligation. It's safe to call
-  again after a crash.
+- **Idempotency key.** Inside the call, `current_operation_id()` returns an
+  id that stays the same across retries and restarts. Send it to the
+  target system as its idempotency key.
+- **After a restart.** Call `session.recover()`. It asks each reconciler
+  whether the operations that were in flight actually happened, and
+  records the answer. Idempotency keys expire (Stripe keeps them for 24
+  hours), so set `idempotency_window` to match your target system.
+- **Compensation.** `session.compensate(obligation, action, reason=...)`
+  runs a durable compensating action and resolves the obligation. It's
+  safe to call again after a crash.
 
-The Operations Center shows attempted and unresolved operations as an
-alert. See `docs/api-reference.md` for the full surface.
+The Operations Center raises an alert for any operation whose outcome is
+unknown and opens the Decision Browser filtered to them. See
+[`docs/api-reference.md`](docs/api-reference.md) for every state, what it
+means, and what to do in each case.
 
 ## Validation
 
-**271** tests in this repo, covering the SDK and all 14 adapters, pass
-against the real installed framework packages — no network, no API keys.
-The full suite, including `warrant_core`/`warrant_runtime` themselves
-(private, not in this repo), is **462** tests.
+**271 public tests, 462 in the full suite including the engine.** The
+public tests cover the SDK and all 14 adapters and run against the real
+installed framework packages, with no network and no API keys.
 
 ## See it running
 

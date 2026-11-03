@@ -15,7 +15,7 @@ license = "Apache-2.0"
 # (crewAIInc/crewAI#5109, closed "not planned" -- not a temporary gap).
 requires-python = ">=3.10,<3.14"
 dependencies = [
-    "warrant-core>=0.2.0",
+    "warrant-core>=0.2.0,<0.3",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
