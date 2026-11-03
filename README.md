@@ -168,7 +168,7 @@ alert. See `docs/api-reference.md` for the full surface.
 
 ## Validation
 
-**222** tests in this repo, covering the SDK and all 14 adapters, pass
+**271** tests in this repo, covering the SDK and all 14 adapters, pass
 against the real installed framework packages — no network, no API keys.
 The full suite, including `warrant_core`/`warrant_runtime` themselves
 (private, not in this repo), is **462** tests.
