@@ -1176,7 +1176,7 @@ header {
    node strokes and its legend swatches, out of scope here and untouched
    (interface-direction's retint already settled those). A source_kind
    this app doesn't have a dedicated color for (sensor/clock/random/
-   federated -- see CLAUDE.md section 3.1) simply gets no .kind-<x>
+   federated) simply gets no .kind-<x>
    modifier and falls back to this neutral base, not a hardcoded gray. */
 .kind-badge {
   display: inline-block; padding: 2px var(--space-2); border-radius: var(--radius-full);
