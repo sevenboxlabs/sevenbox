@@ -166,9 +166,11 @@ means, and what to do in each case.
 
 ## Validation
 
-**271 public tests, 462 in the full suite including the engine.** The
+**285 public tests, 462 in the full suite including the engine.** The
 public tests cover the SDK and all 14 adapters and run against the real
-installed framework packages, with no network and no API keys.
+installed framework packages, with no network and no API keys. Agent
+Framework's 12 run in an environment of their own, because pip cannot
+resolve it alongside the other frameworks; the other 273 run together.
 
 ## See it running
 

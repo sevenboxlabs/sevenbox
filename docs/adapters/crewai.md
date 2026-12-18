@@ -1,8 +1,11 @@
 # CrewAI
 
 ```bash
-pip install "warrant-core[crewai]"
+pip install "sevenbox[crewai] @ git+https://github.com/sevenboxlabs/sevenbox.git"
 ```
+
+Install the compiled `warrant-core` wheel for your platform first, as in the
+[README](../../README.md#install). Neither package is on PyPI yet.
 
 One change to an existing crew: `krun.wrap(crew)` before
 `crew.kickoff()`. Two layers of causal precision come for free —

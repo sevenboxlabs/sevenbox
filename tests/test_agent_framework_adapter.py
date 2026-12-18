@@ -515,30 +515,91 @@ def test_concurrent_siblings_never_corrupt_the_in_flight_counter_or_lose_a_warra
         sys.setswitchinterval(old_interval)
 
 
-def test_corruption_is_detectable_without_the_lock():
-    """Proves the test above is meaningful: with `_lock` swapped for a
-    no-op, the SAME driver reliably produces a non-zero in-flight counter
-    at the end (a lost decrement -- real corruption, not the accepted
-    timing-dependent grouping gap) at least once across many trials."""
-    old_interval = sys.getswitchinterval()
-    sys.setswitchinterval(1e-6)
-    corruption_observed = False
-    try:
-        for _ in range(200):
-            session = AgentFrameworkSession()
-            session._lock = _NullLock()
-            frontier, parent_sets, warrant_ids, errors = _drive_concurrent_siblings(session, n_siblings=8)
-            if errors or len(warrant_ids) != 8 or session._in_flight != 0:
-                corruption_observed = True
-                break
-    finally:
-        sys.setswitchinterval(old_interval)
+class _PausingSession(AgentFrameworkSession):
+    """`_in_flight` as a property, so a test can stop a thread right after
+    it reads the counter and before it writes it back -- the exact spot a
+    lost decrement needs. Forces the bad interleaving instead of hoping
+    the OS scheduler produces it (issue #6: the earlier 200-trial version
+    found 0 corruptions on CI runners, so it failed on scheduler luck, not
+    on anything in the adapter or the framework)."""
 
-    assert corruption_observed, (
-        "expected the unlocked driver to exhibit detectable corruption at "
-        "least once across 200 trials -- if this fails, the Barrier-based "
-        "test above may not actually be exercising the race it claims to"
-    )
+    def __init__(self, **kwargs):
+        self._value = 0
+        self._local = threading.local()
+        self._barrier = None
+        super().__init__(**kwargs)
+
+    @property
+    def _in_flight(self):
+        value = self._value
+        if self._barrier is not None and getattr(self._local, "pause_next_read", False):
+            self._local.pause_next_read = False
+            try:
+                # Without the lock, both threads arrive here holding the same
+                # value. With it, the second thread is still waiting on the
+                # lock, so this times out and the first thread goes on alone.
+                self._barrier.wait(timeout=0.5)
+            except threading.BrokenBarrierError:
+                pass
+        return value
+
+    @_in_flight.setter
+    def _in_flight(self, value):
+        self._value = value
+
+
+def _race_two_end_calls(lock):
+    """Two sibling calls in one batch, then both finish at the same moment,
+    each paused right after reading the in-flight counter."""
+    session = _PausingSession()
+    if lock is not None:
+        session._lock = lock
+    ids = []
+    for i in range(2):
+        parent_ids = session.begin_call(fallback_axiom_content={"batch": "two siblings"})
+        w = create_warrant(
+            content={"sibling_result": i}, source_kind=SourceKind.DERIVED,
+            epistemic=EpistemicClass.VERIFIED, reversibility=ReversibilityClass.PURE,
+            parent_ids=tuple(parent_ids),
+        )
+        session.store.add(w)
+        ids.append(w.id)
+    assert session._in_flight == 2
+    session._barrier = threading.Barrier(2)
+
+    def finish(warrant_id):
+        session._local.pause_next_read = True
+        session.end_call(warrant_id)
+
+    threads = [threading.Thread(target=finish, args=(wid,)) for wid in ids]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10)
+    session._barrier = None
+    return session, set(ids)
+
+
+def test_corruption_is_detectable_without_the_lock():
+    """Proves the lock in begin_call/end_call is load-bearing: with it
+    swapped for a no-op, two siblings finishing together both read
+    in-flight = 2 and both write 1, so a decrement is lost. The batch never
+    closes and the frontier never moves to the siblings' results. Forced,
+    so it happens on every run, on any machine."""
+    session, ids = _race_two_end_calls(_NullLock())
+    assert session._in_flight == 1, "both threads wrote 2 - 1, one decrement lost"
+    assert session._batch_parent_ids is not None, "the batch never closed"
+    assert not ids & session._frontier, "the frontier never moved to the siblings' results"
+
+
+def test_the_lock_prevents_the_same_forced_interleaving():
+    """The same forced interleaving with the real lock: the second thread
+    cannot read the counter while the first is between its read and its
+    write, so both decrements land and the batch closes on both results."""
+    session, ids = _race_two_end_calls(None)
+    assert session._in_flight == 0
+    assert session._batch_parent_ids is None
+    assert session._frontier == ids
 
 
 def test_KNOWN_LIMITATION_a_fast_sibling_finishing_before_a_slow_one_starts_is_misattributed():

@@ -1,8 +1,11 @@
 # Smolagents
 
 ```bash
-pip install "warrant-core[smolagents]"
+pip install "sevenbox[smolagents] @ git+https://github.com/sevenboxlabs/sevenbox.git"
 ```
+
+Install the compiled `warrant-core` wheel for your platform first, as in the
+[README](../../README.md#install). Neither package is on PyPI yet.
 
 Wrap the run in `sevenbox_smolagents_run()`, iterate
 `agent.run(task, stream=True)` yourself, and call `krun.observe(event)`

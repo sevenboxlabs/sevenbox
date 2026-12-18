@@ -1,8 +1,11 @@
 # PydanticAI
 
 ```bash
-pip install "warrant-core[pydantic-ai]"
+pip install "sevenbox[pydantic-ai] @ git+https://github.com/sevenboxlabs/sevenbox.git"
 ```
+
+Install the compiled `warrant-core` wheel for your platform first, as in the
+[README](../../README.md#install). Neither package is on PyPI yet.
 
 One change to an existing PydanticAI app: `@sevenbox_tool` under
 `@agent.tool` on each tool function, `sevenbox_agent_run()` around the
