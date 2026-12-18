@@ -1,8 +1,11 @@
 # OpenHands
 
 ```bash
-pip install "warrant-core[openhands]"
+pip install "sevenbox[openhands] @ git+https://github.com/sevenboxlabs/sevenbox.git"
 ```
+
+Install the compiled `warrant-core` wheel for your platform first, as in the
+[README](../../README.md#install). Neither package is on PyPI yet.
 
 Wrap your `Conversation` run in `sevenbox_openhands_run()` and add
 `krun.callback` to the conversation's `callbacks` list. Batches are

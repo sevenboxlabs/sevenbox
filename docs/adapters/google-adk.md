@@ -1,8 +1,11 @@
 # Google ADK
 
 ```bash
-pip install "warrant-core[google-adk]"
+pip install "sevenbox[google-adk] @ git+https://github.com/sevenboxlabs/sevenbox.git"
 ```
+
+Install the compiled `warrant-core` wheel for your platform first, as in the
+[README](../../README.md#install). Neither package is on PyPI yet.
 
 Wrap the run in `sevenbox_google_adk_run()`, iterate `runner.run(...)`
 yourself, and call `krun.observe(event)` per event. Parallel tool

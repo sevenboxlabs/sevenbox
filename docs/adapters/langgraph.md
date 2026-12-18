@@ -1,8 +1,11 @@
 # LangGraph
 
 ```bash
-pip install "warrant-core[langgraph]"
+pip install "sevenbox[langgraph] @ git+https://github.com/sevenboxlabs/sevenbox.git"
 ```
+
+Install the compiled `warrant-core` wheel for your platform first, as in the
+[README](../../README.md#install). Neither package is on PyPI yet.
 
 Two changes to an existing LangGraph app: wrap each `add_node` call,
 wrap the `.invoke()` call site. Node bodies are untouched.

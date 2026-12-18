@@ -7,28 +7,19 @@ actually does.
 ## Install
 
 ```bash
-git clone <this repo> && cd warrant-core
-./setup.sh
-```
-
-`setup.sh` creates `venv/` with a supported Python (3.10-3.13 --
-see below), installs Sevenbox plus the LangGraph extra used by the real-
-framework example further down, and verifies the environment. It never
-imports `warrant_core` or runs `sevenbox` itself, so it never touches the
-terms gate described just below -- accepting the terms stays a real,
-deliberate step you take yourself. Run `./setup.sh none` for a core-only
-install with no framework extra, or `./setup.sh openai-agents` (etc.) to
-pick a different one. Prefer to see every step yourself instead of a
-script running them?
-
-```bash
-git clone <this repo> && cd warrant-core
 python3.12 -m venv venv && source venv/bin/activate   # Windows: py -3.12 -m venv venv && venv\Scripts\activate
+pip install warrant_core-0.2.0-<your-platform-and-python-tag>.whl
+git clone https://github.com/sevenboxlabs/sevenbox.git && cd sevenbox
 pip install -e .
 ```
 
-Either way works identically -- `setup.sh` just automates the version
-check that would otherwise fail with a raw pip error. **Python 3.10-3.13
+The wheel is the compiled `warrant-core` engine. Download the one for your
+OS and Python version from the
+[Releases page](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.0);
+neither package is on PyPI yet. `pip install -e .` then installs Sevenbox
+itself and resolves its `warrant-core` requirement against that wheel.
+
+**Python 3.10-3.13
 only, never 3.14**: `crewai`, one of Sevenbox's optional framework
 integrations, declares `Requires-Python <3.14` itself (deliberately, not
 "not yet" -- see `crewAIInc/crewAI#5109`), and this project's own
@@ -131,7 +122,7 @@ something like LangGraph, this is closer to what adopting Sevenbox actually
 looks like: two changes to a real graph, nothing else.
 
 ```bash
-pip install -e ".[langgraph]"   # already done if you ran ./setup.sh
+pip install -e ".[langgraph]"
 python examples/refund_scenario_langgraph.py
 ```
 
