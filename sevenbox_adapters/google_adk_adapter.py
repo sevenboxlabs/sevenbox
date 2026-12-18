@@ -18,7 +18,12 @@ that surface real ADK internals (`google/adk/flows/llm_flows/functions.py`,
 
 ## The 8 questions, answered from real investigation
 
-Verified against the actual installed `google-adk==2.6.3`.
+Verified against the actual installed `google-adk==2.6.3`, then
+re-verified on 2026-12-18 against every minor release from 2.7.1 to 2.17.1
+(the same probe and the full test file on each). Three framework behaviors
+changed along the way, each marked below as "Changed in" with the exact
+release where it starts. This adapter's own logic needed no change for any
+of them.
 
 1. **Where is a decision observed?** `Runner.run(user_id=, session_id=,
    new_message=) -> Generator[Event, None, None]` -- a real, synchronous
@@ -83,6 +88,14 @@ Verified against the actual installed `google-adk==2.6.3`.
    this adapter's own concurrency story (see "No lock needed, for a
    fourth reason again" below) and because verifying rather than assuming applies just as much to a framework's own config
    surface as to its documented behavior.
+
+   **Changed in 2.11.0.** `tool_thread_pool_config` now reaches the
+   regular flow: with it set, two sync tools ran on two distinct worker
+   threads with ~max() timing (0.32s for 0.3s + 0.05s sleeps), on every
+   release from 2.11.0 to 2.17.1. Without the config, every release
+   probed still runs them on one thread. The trap above is real only
+   before 2.11. Pinned per version in
+   `test_sync_tools_share_one_thread_by_default_and_the_thread_pool_config_reaches_the_regular_flow_from_2_11`.
 4. **Branching representation?** `Event.branch` and
    `EventActions.transfer_to_agent` exist (sub-agent delegation) but
    were not independently exercised in this pass -- see "What this pass
@@ -98,7 +111,11 @@ Verified against the actual installed `google-adk==2.6.3`.
    entirely on whichever single thread drives
    `for event in runner.run(...):`, matching smolagents'/LlamaIndex's
    single-consumer-thread argument, for the same underlying reason (see
-   below).
+   below). From 2.11 with `tool_thread_pool_config` (question 3), tool
+   bodies do run on real worker threads, but none of this adapter's code
+   runs there: Events still reach it on the consuming thread.
+   `test_parallel_siblings_get_independent_parents_when_they_run_on_real_worker_threads`
+   checks the parents under that real thread parallelism.
 6. **Retries / errors?** A real, precisely-shaped, verified-not-assumed
    behavior: when a tool call raises, `Runner.run()`'s generator does
    **not** propagate the exception to the caller -- it completes
@@ -133,6 +150,22 @@ Verified against the actual installed `google-adk==2.6.3`.
    real bug" discipline `letta_adapter.py`'s `ContextVar` finding used,
    just landing on "actually benign" this time instead of "actually a
    bug."
+
+   **Changed in 2.8.0.** `Runner.run()` yields the same error `Event` and
+   then re-raises the tool's own exception (`ValueError('boom: hi')`) to
+   the caller, so the application has to catch it. This adapter has already
+   observed the error `Event` by then and abandoned the batch, so nothing
+   leaks: one Warrant (the axiom), nothing pending. The background-thread
+   warning above belongs to releases before 2.8. ADK's own
+   `LlmAgent(on_tool_error_callback=...)` keeps the run going on every
+   release probed: the callback's return value becomes an ordinary
+   `function_response`, which this adapter records as a Warrant like any
+   other result, since nothing in the Event marks it as a failure.
+
+   **Changed in 2.13.0.** In a parallel batch where one call raises, the
+   sibling that succeeded now arrives in its own `Event` before the error
+   `Event`, and this adapter records it with the batch's parents. The
+   loss described above happens only before 2.13.
 7. **Replay without re-execution?** Not implemented in this pass, for
    the same structural reason as LlamaIndex/OpenHands/smolagents'
    `CodeAgent`: this adapter observes `Event`s after ADK has already run
@@ -155,9 +188,9 @@ mutation happens exactly once per `Event`, entirely on whichever single
 thread drives the `for event in runner.run(...):` loop -- the same
 "generator/consumer thread-affinity" argument already verified for
 smolagents (a plain sync generator) and LlamaIndex (`asyncio`
-thread-affinity), just for ADK's own reason: the regular flow this
-adapter targets never dispatches concurrent OS-thread work into code
-this adapter observes (question 3). No `threading.Lock` is needed for a
+thread-affinity), just for ADK's own reason: whatever OS-thread work ADK
+dispatches (tool bodies on worker threads from 2.11, question 3) never
+runs this adapter's code. No `threading.Lock` is needed for a
 single `runner.run()` call's own events.
 
 **Sharing one `GoogleAdkSession` across genuinely independent, concurrently-driven `runner.run()`/`runner.run_async()` calls is a different, real hazard, verified rather than assumed** -- the same class of check every session-based adapter in this package now gets. `_open_batch` unconditionally overwrites `self._pending_calls`/`self._batch_parent_ids` when a new calls-`Event` arrives, the same destructive-overwrite shape as LlamaIndex's `begin_turn`, not smolagents' additive merge. If agent_b's calls-`Event` arrives on a shared session while agent_a's own batch is still awaiting its response-`Event`, agent_b's overwrite discards agent_a's `_pending_calls` -- when agent_a's real response-`Event` finally arrives, none of its response ids match anything in the (now agent_b-owned) pending dict, so **agent_a's genuinely successful results are silently discarded entirely**, not merely mis-parented. Confirmed with a real test forcing the interleaving deterministically
@@ -192,6 +225,9 @@ run, or multiple runs consumed sequentially against one shared session.
 
     with sevenbox_google_adk_run() as krun:
         krun.session.start("check order 4471")
+        # From google-adk 2.8 a tool that raises ends this loop with its
+        # exception (question 6); catch it, or give the agent an
+        # on_tool_error_callback.
         for event in runner.run(
             user_id="u1", session_id=session.id,
             new_message=types.Content(role="user", parts=[types.Part(text="check order 4471")]),

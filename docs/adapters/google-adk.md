@@ -34,15 +34,24 @@ with sevenbox_google_adk_run() as krun:
         print(w.content)
 ```
 
-Verified against the real installed `google-adk` package — this is the
-exact pattern
+Verified on every google-adk minor release from 2.6.3 to 2.17.1 (the latest
+on 2026-12-18); a weekly check reruns the tests against each new release.
+This is the exact pattern
 [`tests/test_google_adk_adapter.py`](../../tests/test_google_adk_adapter.py)
 exercises (with a fake `BaseLlm` standing in for `your_llm` — real
 `Runner`/`LlmAgent` orchestration code runs in-process, not just a
 mocked transport).
 
-**Counterintuitive, verified finding:** ADK's "parallel" tool calls
-don't actually run on real threads in the normal (non-voice) flow —
-they're dispatched via `asyncio.gather` plus a direct blocking call,
-serialized in practice. `RunConfig.tool_thread_pool_config` looks like
-it changes this; it doesn't, outside the LIVE/voice path.
+**When a tool raises.** From google-adk 2.8, `runner.run()` re-raises the
+tool's exception after yielding its error event, so put the loop in a
+`try`. Sevenbox has already seen the error event by then: the failed call
+leaves no Warrant and nothing pending. To keep the run going instead, give
+the agent ADK's own `on_tool_error_callback`. Its return value becomes the
+call's response, and Sevenbox records it as a Warrant like any other result.
+From 2.13, when one call in a parallel batch fails, the calls that succeeded
+are still recorded. Before 2.13, ADK dropped them.
+
+**Parallel tool calls.** Sync tools share one thread by default. With
+`RunConfig(tool_thread_pool_config=ToolThreadPoolConfig())`, from 2.11 they
+run on real worker threads, and each one still gets the right parents.
+Before 2.11 that setting only applied to the live (voice) flow.
