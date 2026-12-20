@@ -74,11 +74,16 @@ def need(framework):
 
 def child(framework, step, workdir, *, durable=True, crash=False, style="sync"):
     pythonpath = os.pathsep.join(p for p in (REPO, os.environ.get("PYTHONPATH")) if p)
-    env = dict(os.environ, SEVENBOX_ACCEPT_TERMS="1", PYTHONPATH=pythonpath)
+    # UTF-8 both ways. With text=True the parent decodes with the locale's
+    # encoding (cp1252 on Windows), while a child started with
+    # PYTHONIOENCODING=utf-8 in the environment, common on Windows, writes
+    # UTF-8. rich's box drawing then killed subprocess's reader thread and
+    # left stdout None.
+    env = dict(os.environ, SEVENBOX_ACCEPT_TERMS="1", PYTHONPATH=pythonpath, PYTHONIOENCODING="utf-8")
     script = os.path.join(FIXTURES, f"durable_crash_{framework}.py")
     proc = subprocess.run(
         [sys.executable, script, step, "1" if durable else "0", "1" if crash else "0", style, str(workdir)],
-        capture_output=True, text=True, env=env, timeout=300,
+        capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=300,
     )
     lines = [l for l in proc.stdout.splitlines() if l.startswith("{")]
     return proc.returncode, (json.loads(lines[-1]) if lines else None), proc.stderr[-4000:]
