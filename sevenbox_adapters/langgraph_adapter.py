@@ -41,26 +41,76 @@ inside its body; the adapter cannot know this by inspection, and assuming "pure"
 by default would silently break the confluence/replay guarantees the moment a
 node does anything non-deterministic. Developers who know a node is genuinely
 pure can opt in with `source_kind=SourceKind.DERIVED`.
+
+## Durable nodes
+
+LangGraph checkpoints after each node, not inside it. A node that dies after
+its external call and before returning has no checkpoint, so resuming the
+thread runs the whole node again and makes the call a second time. Verified
+against langgraph 1.3.5 with langgraph-checkpoint-sqlite: a process killed
+right after its refund node paid, resumed in a new process with
+invoke(None, config), pays twice (tests/test_langgraph_adapter_durable.py).
+
+    graph.add_node("refund", sevenbox_node(
+        refund, reversibility=ReversibilityClass.IRREVERSIBLE,
+        durable=True, identity=["refund_request_id", "order_id", "amount"],
+    ))
+
+    with sevenbox_run(store=SqliteWarrantStore("sevenbox.db")) as krun:
+        compiled.invoke(None, config)
+
+`durable=True` gives the node the same treatment as @tool(durable=True) in
+sevenbox_sdk, through the same warrant_core.durable functions: the attempt is
+recorded before the node body runs, current_operation_id() inside the body is
+the idempotency key to send, and the result is recorded when it returns.
+`identity` names the keys of the node's input state that make one operation
+different from another (or is a function of the state returning a dict).
+When the thread is resumed:
+  - if the result was recorded, the node body doesn't run and the recorded
+    result is returned to LangGraph as the node's update
+  - if the outcome is unknown, the node raises OperationAttemptedError until
+    `krun.session.recover()` (or SevenboxSession.recover() on the same store)
+    has asked the node's @reconciler whether the call happened
+  - if the target confirms it never happened, the body runs again
+
+A durable node needs a persistent store, the same ones a durable @tool
+accepts; the in-memory store is rejected. The recorded
+result is what a resumed run gets back, so it has to survive a round trip
+through JSON. The reconciler receives the node's input state, after
+redaction, as `request`, and a Found(response) it returns is the node's
+update, the dict the node would have returned.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextvars import ContextVar
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 from warrant_core import (
     EpistemicClass,
+    OperationStatus,
     Origin,
     RedactionPolicy,
     ReversibilityClass,
     SourceKind,
     WarrantStore,
     apply_redaction,
+    begin_operation,
+    build_intent,
     compute_frontier,
     create_warrant,
+    find_operations,
     find_transitive_obligations,
+    find_unknown_outcome_obligations,
+    outcome_value,
+    record_outcome,
+    replay_operation,
 )
 from warrant_core import PURE_SOURCE_KINDS, EffectRecord
 from warrant_runtime import ReplayEffectExecutor
+
+from sevenbox_sdk.durable import _current_operation_id
+from sevenbox_sdk.session import SevenboxSession
 
 # Reserved key a pure (DERIVED) node's returned dict can include to declare
 # EXTRA causal parents beyond the session's current frontier -- see
@@ -119,6 +169,7 @@ class GraphSession:
     ) -> None:
         self.store = store if store is not None else WarrantStore()
         self.mode = "replay" if replay_from is not None else "live"
+        self._replay_from = replay_from
         self._replay_executor = (
             ReplayEffectExecutor(reference_store=replay_from) if replay_from is not None else None
         )
@@ -145,9 +196,18 @@ class GraphSession:
         real_fn: Callable[[Any], Optional[dict]],
         redaction: Optional[RedactionPolicy] = None,
         origin: Optional[Origin] = None,
+        durable_identity: Optional[Dict[str, Any]] = None,
     ) -> Optional[dict]:
         self._ensure_started(input_state)
         parent_ids = sorted(self._frontier)
+
+        if durable_identity is not None:
+            return self._record_durable_node(
+                node_name=node_name, source_kind=source_kind, epistemic=epistemic,
+                reversibility=reversibility, input_state=input_state, real_fn=real_fn,
+                redaction=redaction, origin=origin, identity=durable_identity,
+                parent_ids=parent_ids,
+            )
 
         if source_kind in PURE_SOURCE_KINDS:
             output = real_fn(input_state)
@@ -204,11 +264,68 @@ class GraphSession:
         self._frontier = {w.id}
         return output
 
+    def _record_durable_node(
+        self, *, node_name, source_kind, epistemic, reversibility, input_state, real_fn,
+        redaction, origin, identity, parent_ids,
+    ) -> Optional[dict]:
+        """A durable node: the same calls, in the same order, as
+        sevenbox_sdk's @tool(durable=True) (see the module docstring)."""
+        intent = build_intent(
+            operation=node_name, identity=identity, identity_parent_ids=(),
+            call_parent_ids=parent_ids, source_kind=source_kind,
+            reversibility=reversibility, origin=origin,
+        )
+        if self.mode == "replay":
+            status = replay_operation(
+                self._replay_from, self.store, intent.content["durable_intent"]["operation_id"]
+            )
+        else:
+            begun = begin_operation(
+                self.store, intent, request=input_state, call_parent_ids=parent_ids,
+                redaction=redaction,
+            )
+            if isinstance(begun, OperationStatus):
+                status = begun  # recorded already: never run the body again
+            else:
+                token = _current_operation_id.set(begun.operation_id)
+                try:
+                    output = real_fn(input_state)
+                finally:
+                    _current_operation_id.reset(token)
+                if isinstance(output, dict) and ADDITIONAL_PARENTS_KEY in output:
+                    raise ValueError(
+                        f"Node {node_name!r} is durable and returned {ADDITIONAL_PARENTS_KEY!r}; "
+                        f"additional-parent declaration is only supported for pure (DERIVED) "
+                        f"nodes. Its call stays attempted: run recover() to reconcile it."
+                    )
+                w = record_outcome(
+                    self.store, begun, operation=node_name, content=output,
+                    request=input_state, response=output, source_kind=source_kind,
+                    epistemic=epistemic, reversibility=reversibility,
+                    redaction=redaction, origin=origin,
+                )
+                self._frontier = {w.id}
+                return output
+        self._frontier = {status.outcome.id}
+        return outcome_value(status)
+
     def frontier(self):
         return compute_frontier(self.store)
 
     def obligations(self):
-        return find_transitive_obligations(self.store)
+        """Compensation obligations, plus obligations on durable nodes whose
+        outcome is unknown (same as SevenboxSession.obligations())."""
+        return find_transitive_obligations(self.store) + find_unknown_outcome_obligations(self.store)
+
+    def operations(self) -> List[OperationStatus]:
+        """Every durable operation in this run's store, with its state."""
+        return find_operations(self.store)
+
+    def recover(self, reconcilers=None, **kwargs) -> List[OperationStatus]:
+        """Reconcile every attempted durable operation in this run's store,
+        durable nodes included. Same arguments and rules as
+        SevenboxSession.recover(), which does the work."""
+        return SevenboxSession(store=self.store).recover(reconcilers, **kwargs)
 
 
 _current_graph_session: ContextVar[Optional[GraphSession]] = ContextVar(
@@ -245,8 +362,13 @@ def sevenbox_node(
     name: Optional[str] = None,
     redaction: Optional[RedactionPolicy] = None,
     origin: Optional[Origin] = None,
+    durable: bool = False,
+    identity: Union[Sequence[str], Callable[[Any], Dict[str, Any]], None] = None,
 ) -> Callable[[Any], Optional[dict]]:
+    """Wrap a LangGraph node function. See the module docstring; `durable` and
+    `identity` are described under "Durable nodes"."""
     node_name = name or getattr(fn, "__qualname__", getattr(fn, "__name__", "node"))
+    _check_durable_node(node_name, source_kind, durable, identity)
 
     def wrapped(state: Any) -> Optional[dict]:
         session = _current_graph_session.get()
@@ -259,8 +381,70 @@ def sevenbox_node(
             node_name=node_name, source_kind=source_kind, epistemic=epistemic,
             reversibility=reversibility, input_state=state, real_fn=fn,
             redaction=redaction, origin=origin,
+            durable_identity=_identity_values(node_name, identity, state) if durable else None,
         )
 
     wrapped.__name__ = f"sevenbox_wrapped_{node_name}"
     wrapped.__qualname__ = wrapped.__name__
+    # What @reconciler looks for, so it accepts a durable node directly.
+    wrapped.durable = durable
+    wrapped.name = node_name
     return wrapped
+
+
+def _check_durable_node(node_name: str, source_kind: SourceKind, durable: bool, identity) -> None:
+    if not durable:
+        if identity is not None:
+            raise ValueError(
+                f"identity= only applies to durable nodes; pass durable=True to the "
+                f"{node_name!r} node as well, or drop it."
+            )
+        return
+    if source_kind in PURE_SOURCE_KINDS:
+        raise ValueError(
+            f"The {node_name!r} node can't be durable: source_kind={source_kind.value} is "
+            f"pure and has no external outcome to make durable."
+        )
+    if identity is None:
+        raise ValueError(
+            f"durable=True on the {node_name!r} node needs identity=: the keys of its input "
+            f"state that make one operation different from another, for example "
+            f"identity=[\"refund_request_id\"]. Two runs with the same identity are the "
+            f"same operation and the second one won't run the node, so leave out "
+            f"values generated on each attempt (a timestamp, a request id) and keep any "
+            f"id that tells two legitimate operations apart. identity= also accepts a "
+            f"function of the state that returns a dict."
+        )
+    if callable(identity):
+        return
+    if isinstance(identity, str) or not identity:
+        raise ValueError(
+            f"identity= on the {node_name!r} node must be a non-empty list of state keys, "
+            f"or a function of the state returning a dict; got {identity!r}."
+        )
+
+
+def _identity_values(node_name: str, identity, state: Any) -> Dict[str, Any]:
+    if callable(identity):
+        values = identity(state)
+        if not isinstance(values, Mapping):
+            raise TypeError(
+                f"identity= on the {node_name!r} node returned {type(values).__name__}, "
+                f"not a dict."
+            )
+        return dict(values)
+    values = {}
+    for key in identity:
+        if isinstance(state, Mapping):
+            present = key in state
+            value = state.get(key)
+        else:
+            present = hasattr(state, key)
+            value = getattr(state, key, None)
+        if not present:
+            raise ValueError(
+                f"identity= on the {node_name!r} node names {key!r}, which isn't in the "
+                f"node's input state."
+            )
+        values[key] = value
+    return values

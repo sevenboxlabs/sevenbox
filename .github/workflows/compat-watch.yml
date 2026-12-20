@@ -28,7 +28,10 @@ jobs:
         include:
           - extra: langgraph
             package: langgraph
-            tests: tests/test_langgraph_adapter.py tests/test_langgraph_adapter_branching_compose.py tests/test_langgraph_adapter_frontier.py tests/test_langgraph_adapter_redaction.py
+            tests: tests/test_langgraph_adapter.py tests/test_langgraph_adapter_branching_compose.py tests/test_langgraph_adapter_frontier.py tests/test_langgraph_adapter_redaction.py tests/test_langgraph_adapter_durable.py
+            # Only for the tests: the durable-node crash tests resume a
+            # thread from LangGraph's SQLite checkpointer in a new process.
+            test_deps: langgraph-checkpoint-sqlite
           - extra: openai-agents
             package: openai-agents
             tests: tests/test_openai_agents_adapter.py
@@ -81,7 +84,7 @@ jobs:
           pip install ./*.whl
 
       - name: Install sevenbox with ${{ matrix.extra }}
-        run: pip install -e ".[${{ matrix.extra }}]" pytest
+        run: pip install -e ".[${{ matrix.extra }}]" pytest ${{ matrix.test_deps }}
 
       - name: Force the absolute latest ${{ matrix.package }}, ignoring any ceiling this repo pins
         # Without this, an extra that already has a ceiling (like google-adk,
