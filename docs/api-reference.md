@@ -184,7 +184,9 @@ def issue_refund(decision, refund_request_id, order_id, amount, requested_at):
 ```
 
 - `durable=True` works on `@tool`, `@oracle` and `@human`. It isn't
-  available on `@derive`, which has no outside effect.
+  available on `@derive`, which has no outside effect. A LangGraph node
+  takes the same two arguments, see
+  [Durable nodes](adapters/langgraph.md#durable-nodes).
 - `identity=` is required with `durable=True`. Pass the names of the
   arguments that make one operation different from another, or a function
   that takes the call's arguments and returns a dict. Two calls to the same
