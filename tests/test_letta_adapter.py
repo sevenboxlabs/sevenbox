@@ -15,10 +15,13 @@ actual installed SDK" standard every other adapter's test file holds to.
 import json
 import threading
 
-import httpx
 import pytest
 
+# Both skip together: httpx comes with letta-client. A plain `import httpx`
+# up here stopped `pytest tests/` at collection in an install without the
+# letta extra, instead of skipping this file like every other adapter's.
 letta_client = pytest.importorskip("letta_client")
+httpx = pytest.importorskip("httpx")
 
 from letta_client import Letta  # noqa: E402
 
