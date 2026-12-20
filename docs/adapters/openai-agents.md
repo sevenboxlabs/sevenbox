@@ -43,3 +43,26 @@ complete, runnable, no-API-key version is in
 [`tests/test_openai_agents_adapter.py`](../../tests/test_openai_agents_adapter.py);
 a full worked example with replay is
 [`examples/refund_scenario_openai_agents.py`](../../examples/refund_scenario_openai_agents.py).
+
+## Durable tools
+
+If the process dies after a tool's external call and before the tool
+returns, the OpenAI Agents SDK doesn't know the call went out: running the agent again
+makes the call again. Make that call a durable
+`sevenbox_sdk` call inside the tool, with `issue_refund`, its reconciler
+and `session.recover()` exactly as in [durable tools](durable-tools.md):
+
+```python
+from agents import function_tool
+
+@function_tool
+def refund_customer(refund_request_id: str, amount: int) -> str:
+    """Refund a customer."""
+    return json.dumps(issue_refund(request, refund_request_id, amount).value)
+```
+
+Sync tools run on a worker thread, and the session reaches them. A call
+Sevenbox refuses (the outcome of an earlier attempt is unknown) goes to
+the model as a failed tool result and the run carries on; the refund isn't
+made twice. Checked with openai-agents 0.20.0 and a real process kill, in
+[`tests/test_durable_in_agent_tools.py`](../../tests/test_durable_in_agent_tools.py).

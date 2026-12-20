@@ -42,3 +42,24 @@ yourself).
 
 Full example with parallel KYC + refund tool calls:
 [`examples/refund_and_parallel_kyc_pydantic_ai.py`](../../examples/refund_and_parallel_kyc_pydantic_ai.py).
+
+## Durable tools
+
+If the process dies after a tool's external call and before the tool
+returns, PydanticAI doesn't know the call went out: running the agent again
+makes the call again. Make that call a durable
+`sevenbox_sdk` call inside the tool, with `issue_refund`, its reconciler
+and `session.recover()` exactly as in [durable tools](durable-tools.md):
+
+```python
+@agent.tool_plain
+def refund_customer(refund_request_id: str, amount: int) -> str:
+    """Refund a customer."""
+    return json.dumps(issue_refund(request, refund_request_id, amount).value)
+```
+
+Sync tools run on a worker thread, and the session reaches them. A call
+Sevenbox refuses (the outcome of an earlier attempt is unknown) ends the
+run: `run_sync()` raises `OperationAttemptedError`. Run `session.recover()`
+before starting the agent again after a restart. Checked with pydantic-ai
+2.31.1 and a real process kill, in [`tests/test_durable_in_agent_tools.py`](../../tests/test_durable_in_agent_tools.py).

@@ -38,3 +38,26 @@ property Strands has): when one sibling in a parallel batch fails, the
 successful sibling's result is not lost — confirmed directly from the
 framework's own docstring text. Real OS-thread parallelism
 (`ThreadPoolExecutor`) is on by default, no opt-in required.
+
+## Durable tools
+
+If the process dies after a tool's external call and before the tool
+returns, Haystack doesn't know the call went out: running the agent again
+makes the call again. Make that call a durable
+`sevenbox_sdk` call inside the tool, with `issue_refund`, its reconciler
+and `session.recover()` exactly as in [durable tools](durable-tools.md):
+
+```python
+from haystack.tools import tool
+
+@tool
+def refund_customer(refund_request_id: str, amount: int) -> str:
+    """Refund a customer."""
+    return json.dumps(issue_refund(request, refund_request_id, amount).value)
+```
+
+Tools run on a worker thread, with `run()` and with `run_async()`, and the
+session reaches them. A call Sevenbox refuses (the outcome of an earlier
+attempt is unknown) goes to the model as a failed tool result and the agent
+carries on; the refund isn't made twice. Checked with haystack-ai 3.4.1 and
+a real process kill, in [`tests/test_durable_in_agent_tools.py`](../../tests/test_durable_in_agent_tools.py).

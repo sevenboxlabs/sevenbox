@@ -38,3 +38,31 @@ successful sibling's result too — not a Sevenbox limitation, a Smolagents
 one; (2) sessions shared across truly concurrent runs (real OS threads,
 not just async) corrupt tracking. `CodeAgent` is out of scope entirely
 — it never emits a per-tool-call event to observe.
+
+## Durable tools
+
+If the process dies after a tool's external call and before the tool
+returns, Smolagents doesn't know the call went out: running the agent again
+makes the call again. Make that call a durable
+`sevenbox_sdk` call inside the tool, with `issue_refund`, its reconciler
+and `session.recover()` exactly as in [durable tools](durable-tools.md):
+
+```python
+from smolagents import tool
+
+@tool
+def refund_customer(refund_request_id: str, amount: int) -> str:
+    """Refund a customer.
+
+    Args:
+        refund_request_id: the refund request id
+        amount: the amount to refund
+    """
+    return json.dumps(issue_refund(request, refund_request_id, amount).value)
+```
+
+A single call runs on the calling thread; two calls asked for in the same
+step run on worker threads, and the session reaches them. A call Sevenbox
+refuses (the outcome of an earlier attempt is unknown) goes to the model as
+an error and the agent carries on; the refund isn't made twice. Checked
+with smolagents 1.26.1 and a real process kill, in [`tests/test_durable_in_agent_tools.py`](../../tests/test_durable_in_agent_tools.py).

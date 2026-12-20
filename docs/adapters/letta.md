@@ -41,3 +41,12 @@ than letting Letta's own client handle concurrency), remember Python's
 own `contextvars` don't propagate to a new thread automatically —
 `contextvars.copy_context().run(...)` is the fix, not something this
 adapter can do for you.
+
+## Durable tools
+
+Not covered. Letta's tools run by default inside the Letta server, outside
+your process, so there's no call there for `sevenbox_sdk` to make durable.
+Client-side tools (`client_tools`) run in your own process when the agent
+pauses for them; a durable call there is an ordinary Python call, but it
+hasn't been run against a real Letta server. See
+[durable tools](durable-tools.md).

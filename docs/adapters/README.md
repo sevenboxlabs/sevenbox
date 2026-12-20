@@ -42,5 +42,9 @@ pip install "sevenbox[<extra>] @ git+https://github.com/sevenboxlabs/sevenbox.gi
 | AWS Strands Agents | `[strands]` | [strands.md](strands.md) |
 | Haystack Agents | `[haystack]` | [haystack.md](haystack.md) |
 
+Calls with real side effects (payments, refunds, emails) inside a tool:
+see [durable tools](durable-tools.md), which covers what each framework
+does when its process dies mid call.
+
 No framework at all? See the [quickstart](../quickstart.md) — `sevenbox_sdk`'s
 own decorators need no adapter and no extra install.

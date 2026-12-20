@@ -107,3 +107,7 @@ with SqliteWarrantStore("sevenbox.db") as store, SevenboxSession(store=store) as
 [`tests/test_llamaindex_durable.py`](../../tests/test_llamaindex_durable.py)
 runs this with a real `FunctionAgent`, a scripted LLM and a real process
 kill, for both a sync and an async tool.
+Two calls asked for in the same turn run on worker threads too, and each
+pays once
+([`tests/test_durable_in_agent_tools.py`](../../tests/test_durable_in_agent_tools.py)).
+How the other frameworks compare: [durable tools](durable-tools.md).

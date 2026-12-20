@@ -160,6 +160,10 @@ are opt in, and calls without `durable=True` behave exactly as before.
   reconciler can't reach its target, the others still run, and
   `recover()` then raises `RecoverError` naming the operations to check
   again later.
+- **Inside agent tools.** The same durable call works inside the tools of
+  eleven agent frameworks, including the ones that run tools on worker
+  threads. [`docs/adapters/durable-tools.md`](docs/adapters/durable-tools.md)
+  shows what each one does after a crash.
 - **Compensation.** `session.compensate(obligation, action, reason=...)`
   runs a durable compensating action and resolves the obligation. It's
   safe to call again after a crash.
@@ -171,11 +175,11 @@ means, and what to do in each case.
 
 ## Validation
 
-**419 public tests.** They cover the SDK, all 14 adapters and the
+**457 public tests.** They cover the SDK, all 14 adapters and the
 Postgres store, and run against the real installed framework packages,
-with no network and no API keys. Agent Framework's 12 run in an
+with no network and no API keys. Agent Framework's 16 run in an
 environment of their own, because pip cannot resolve it alongside the
-other frameworks; the other 407 run together. The Postgres tests start a
+other frameworks; the other 441 run together. The Postgres tests start a
 local PostgreSQL through `pgserver` (or use `SEVENBOX_TEST_POSTGRES_URL`),
 and the LangGraph crash tests need `langgraph-checkpoint-sqlite`; without
 them those tests are skipped. The engine has its own suite of 468 tests
