@@ -33,8 +33,8 @@ from warrant_core import (
     supersede,
 )
 from sevenbox_sdk import (
-    Found, NotFound, PostgresWarrantStore, ResolutionOutcome, SevenboxSession, Unknown,
-    current_operation_id, derive, irreversible, reconciler, tool,
+    Found, NotFound, PostgresWarrantStore, RecoverError, ResolutionOutcome, SevenboxSession,
+    Unknown, current_operation_id, derive, irreversible, reconciler, tool,
 )
 from sevenbox_sdk import durable as sdk_durable
 from sevenbox_sdk.durable import Reconciler
@@ -544,6 +544,103 @@ def test_contradicting_records_are_conflicting_and_never_auto_resolved(store):
     assert len(calls) == 1
 
 
+def _conflict(store, calls, *, retried=False):
+    """The reconciler confirms the first attempt never happened, then a result
+    for that same attempt is recorded anyway (issue #10). With `retried`, a
+    second attempt was already made, and failed, in between."""
+    decision = _attempt_and_fail(store, calls)
+    with SevenboxSession(store=store) as session:
+        (status,) = session.recover(checker(NotFound()))
+        if retried:
+            with pytest.raises(ConnectionError):
+                make_refund(calls, fail=True)(decision, "4471", 50)
+    late = record_outcome(
+        store, OperationAttempt(status.operation_id, status.current_attempt_id, ()),
+        operation=REFUND, content={"refunded": "4471", "amount": 50}, request=None,
+        response={"refunded": "4471", "amount": 50}, source_kind=SourceKind.TOOL,
+        epistemic=EpistemicClass.VERIFIED, reversibility=ReversibilityClass.IRREVERSIBLE,
+    )
+    assert operations(store) == [("issue_refund", OperationState.CONFLICTING)]
+    return decision, status.operation_id, status.current_attempt_id, late
+
+
+@pytest.mark.parametrize("retried", [False, True], ids=["same-attempt", "after-a-retry"])
+def test_a_conflicting_operation_resolved_as_occurred_keeps_the_recorded_result(store, retried):
+    calls = []
+    decision, operation_id, first, late = _conflict(store, calls, retried=retried)
+    with SevenboxSession(store=store) as session:
+        settled = session.resolve_operation(
+            operation_id, ResolutionOutcome.OCCURRED, reason="refund is in the dashboard")
+        assert settled.state == OperationState.CONFIRMED
+        assert settled.outcome.id == late.id and settled.current_attempt_id == first
+        again = make_refund(calls)(decision, "4471", 50)
+        with pytest.raises(DurableOperationError, match="already resolved differently"):
+            session.resolve_operation(operation_id, ResolutionOutcome.DID_NOT_OCCUR, reason="x")
+    assert again.value == {"refunded": "4471", "amount": 50}
+    assert len(calls) == (2 if retried else 1)
+    assert find_unknown_outcome_obligations(store) == []
+
+
+def test_a_conflicting_operation_resolved_as_did_not_occur_can_be_retried(store):
+    from warrant_core import compensation_for
+    calls = []
+    decision, operation_id, _, late = _conflict(store, calls)
+    with SevenboxSession(store=store) as session:
+        settled = session.resolve_operation(
+            operation_id, ResolutionOutcome.DID_NOT_OCCUR, reason="no refund in the dashboard")
+        assert settled.state == OperationState.CONFIRMED_ABSENT
+        # The wrong result is superseded, not deleted, and owes no
+        # compensation: nothing happened to undo.
+        assert store.is_superseded(late.id)
+        assert not compensation_for(store, late.id).action_required
+        make_refund(calls)(decision, "4471", 50)
+    assert operations(store) == [("issue_refund", OperationState.CONFIRMED)]
+    assert len(calls) == 2
+
+
+class _CountingStore:
+    def __init__(self, inner):
+        self._inner = inner
+        self.all_calls = 0
+
+    def all(self):
+        self.all_calls += 1
+        return self._inner.all()
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def test_a_first_durable_call_does_not_read_the_whole_store(store):
+    """Both persistent stores find an operation's Intent without reading every
+    record (find_durable_intent), so a first call costs the same however big
+    the store is. A call for an existing operation reads it once."""
+    calls = []
+    counted = _CountingStore(store)
+    with SevenboxSession(store=counted) as session:
+        decision = start(session)
+        make_refund(calls)(decision, "4471", 50)
+        assert counted.all_calls == 0
+        make_refund(calls)(decision, "4471", 50)
+        assert counted.all_calls == 1
+    assert len(calls) == 1
+
+
+def test_find_durable_intent_agrees_with_reading_every_record(store):
+    from warrant_core.durable import find_intent
+    calls = []
+    with SevenboxSession(store=store) as session:
+        for order in ("1", "2", "3"):
+            make_refund(calls)(start(session, order), order, 50)
+    in_memory = WarrantStore()
+    for w in store.all():
+        in_memory.add(w)
+    for status in find_operations(store):
+        assert store.find_durable_intent(status.operation_id).id == status.intent.id
+        assert find_intent(in_memory, status.operation_id).id == status.intent.id
+    assert store.find_durable_intent("not-an-operation") is None
+
+
 def test_none_result_is_recorded_and_not_repeated(store):
     calls = []
     issue_refund = make_refund(calls, returns=False)
@@ -588,9 +685,47 @@ def test_recover_without_a_reconciler_or_with_one_that_raises_leaves_it_attempte
     with SevenboxSession(store=store) as session:
         (status,) = session.recover({})
         assert status.state == OperationState.ATTEMPTED
-        with pytest.raises(ConnectionError):
+        with pytest.raises(RecoverError) as raised:
             session.recover({REFUND: Reconciler(REFUND, unreachable, timedelta(hours=24), False)})
+    (status,) = raised.value.results
+    assert status.state == OperationState.ATTEMPTED
+    assert isinstance(raised.value.__cause__, ConnectionError)
     assert operations(store) == [("issue_refund", OperationState.ATTEMPTED)]
+
+
+def test_recover_keeps_going_past_a_reconciler_that_raises(store):
+    """One reconciler that can't reach its target doesn't stop the pass: the
+    operations after it are still reconciled, and the error that comes at
+    the end says which ones couldn't be checked."""
+    calls = []
+    issue_refund = make_refund(calls, fail=True)
+    with SevenboxSession(store=store) as session:
+        for order_id in ("4471", "9000"):
+            with pytest.raises(ConnectionError):
+                issue_refund(start(session, order_id), order_id, 50)
+    unreachable, reachable = calls
+
+    def check(operation_id, request):
+        if request["args"][1] == "4471":
+            raise ConnectionError("payments API unreachable")
+        return NotFound()
+
+    with SevenboxSession(store=store) as session:
+        with pytest.raises(RecoverError) as raised:
+            session.recover({REFUND: Reconciler(REFUND, check, timedelta(hours=24), False)})
+    error = raised.value
+    assert list(error.failed) == [unreachable]
+    assert isinstance(error.failed[unreachable], ConnectionError)
+    assert error.__cause__ is error.failed[unreachable]
+    assert [(s.operation_id, s.state) for s in error.results] == [
+        (unreachable, OperationState.ATTEMPTED),
+        (reachable, OperationState.CONFIRMED_ABSENT),
+    ]
+    assert f"issue_refund {unreachable[:12]}: ConnectionError" in str(error)
+    assert operations(store) == [
+        ("issue_refund", OperationState.ATTEMPTED),
+        ("issue_refund", OperationState.CONFIRMED_ABSENT),
+    ]
 
 
 def test_reconciler_receives_the_recorded_request(store):

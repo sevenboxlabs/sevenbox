@@ -37,3 +37,26 @@ complete, minimal pair (`lookup_order`, `check_watchlist`) to copy from.
 **Real, documented limitation:** no replay-without-execution support —
 an architectural limitation of this integration, not merely
 unimplemented.
+
+## Durable tools
+
+If the process dies after a tool's external call and before the tool
+returns, OpenHands doesn't know the call went out: running the agent again
+makes the call again. Make that call a durable
+`sevenbox_sdk` call inside the tool, with `issue_refund`, its reconciler
+and `session.recover()` exactly as in [durable tools](durable-tools.md):
+
+```python
+class RefundCustomerExecutor(ToolExecutor):
+    def __call__(self, action, conversation=None):
+        value = issue_refund(request, action.refund_request_id, action.amount).value
+        return RefundCustomerObservation(result=json.dumps(value))
+```
+
+OpenHands runs executors on the conversation's own thread, one after the
+other, even when the model asks for two calls at once. A call Sevenbox
+refuses (the outcome of an earlier attempt is unknown) goes to the model as
+an error and the conversation carries on; the refund isn't made twice.
+OpenHands names a tool after its `ToolDefinition` class
+(`RefundCustomerTool` becomes `refund_customer`). Checked with openhands-sdk
+1.50.1 and a real process kill, in [`tests/test_durable_in_agent_tools.py`](../../tests/test_durable_in_agent_tools.py), which has the full tool.

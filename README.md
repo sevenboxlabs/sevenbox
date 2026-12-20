@@ -27,16 +27,16 @@ every run your agent makes, with the causal graph above.
 Neither package is on PyPI yet. Both come from this repo.
 
 **1. Install the compiled `warrant-core` engine.** Go to this repo's
-[Releases page](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.1)
+[Releases page](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.2)
 and download the wheel matching your OS and Python version (3.10-3.13),
 then:
 
 ```bash
-pip install warrant_core-0.2.1-<your-platform-and-python-tag>.whl
+pip install warrant_core-0.2.2-<your-platform-and-python-tag>.whl
 ```
 
 Wheels are built for macOS (arm64), Linux (manylinux x86_64), and Windows
-(AMD64) — e.g. `warrant_core-0.2.1-cp312-cp312-macosx_11_0_arm64.whl` for
+(AMD64) — e.g. `warrant_core-0.2.2-cp312-cp312-macosx_11_0_arm64.whl` for
 macOS on Python 3.12, or `...-manylinux_2_17_x86_64.manylinux2014_x86_64.whl`
 for Linux, or `...-win_amd64.whl` for Windows.
 
@@ -52,7 +52,7 @@ Or, if you've already cloned it:
 pip install .
 ```
 
-pip resolves `sevenbox`'s `warrant-core>=0.2.1,<0.3` requirement against the
+pip resolves `sevenbox`'s `warrant-core>=0.2.2,<0.3` requirement against the
 wheel you installed in step 1 and won't try to reach PyPI for it.
 
 The first time you `import warrant_core`, you'll be shown its evaluation
@@ -156,7 +156,14 @@ are opt in, and calls without `durable=True` behave exactly as before.
 - **After a restart.** Call `session.recover()`. It asks each reconciler
   whether the operations that were in flight actually happened, and
   records the answer. Idempotency keys expire (Stripe keeps them for 24
-  hours), so set `idempotency_window` to match your target system.
+  hours), so set `idempotency_window` to match your target system. If a
+  reconciler can't reach its target, the others still run, and
+  `recover()` then raises `RecoverError` naming the operations to check
+  again later.
+- **Inside agent tools.** The same durable call works inside the tools of
+  eleven agent frameworks, including the ones that run tools on worker
+  threads. [`docs/adapters/durable-tools.md`](docs/adapters/durable-tools.md)
+  shows what each one does after a crash.
 - **Compensation.** `session.compensate(obligation, action, reason=...)`
   runs a durable compensating action and resolves the obligation. It's
   safe to call again after a crash.
@@ -168,14 +175,14 @@ means, and what to do in each case.
 
 ## Validation
 
-**417 public tests.** They cover the SDK, all 14 adapters and the
+**467 public tests.** They cover the SDK, all 14 adapters and the
 Postgres store, and run against the real installed framework packages,
-with no network and no API keys. Agent Framework's 12 run in an
+with no network and no API keys. Agent Framework's 16 run in an
 environment of their own, because pip cannot resolve it alongside the
-other frameworks; the other 405 run together. The Postgres tests start a
+other frameworks; the other 451 run together. The Postgres tests start a
 local PostgreSQL through `pgserver` (or use `SEVENBOX_TEST_POSTGRES_URL`),
 and the LangGraph crash tests need `langgraph-checkpoint-sqlite`; without
-them those tests are skipped. The engine has its own suite of 468 tests
+them those tests are skipped. The engine has its own suite of 483 tests
 in its private repo.
 
 ## See it running

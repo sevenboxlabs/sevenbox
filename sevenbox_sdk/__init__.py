@@ -1,7 +1,7 @@
 from .traced import Traced
 from .session import SevenboxSession
 from .decorators import derive, oracle, tool, human, irreversible, compensable
-from .durable import current_operation_id, reconciler
+from .durable import RecoverError, current_operation_id, reconciler
 from .postgres_store import PostgresWarrantStore
 from warrant_core import Found, NotFound, Unknown, ResolutionOutcome
 
@@ -10,7 +10,7 @@ __all__ = [
     "SevenboxSession",
     "derive", "oracle", "tool", "human",
     "irreversible", "compensable",
-    "current_operation_id", "reconciler",
+    "current_operation_id", "reconciler", "RecoverError",
     "PostgresWarrantStore",
     "Found", "NotFound", "Unknown", "ResolutionOutcome",
 ]

@@ -48,3 +48,26 @@ contradicts that method's own docstring claiming otherwise.
 
 Full example with replay and compensation:
 [`examples/loan_review_crewai.py`](../../examples/loan_review_crewai.py).
+
+## Durable tools
+
+If the process dies after a tool's external call and before the tool
+returns, CrewAI doesn't know the call went out: running the agent again
+makes the call again. Make that call a durable
+`sevenbox_sdk` call inside the tool, with `issue_refund`, its reconciler
+and `session.recover()` exactly as in [durable tools](durable-tools.md):
+
+```python
+from crewai.tools import tool
+
+@tool("refund_customer")
+def refund_customer(refund_request_id: str, amount: int) -> str:
+    """Refund a customer."""
+    return json.dumps(issue_refund(request, refund_request_id, amount).value)
+```
+
+Tool calls run on CrewAI's `ThreadPoolExecutor`, and the session reaches
+them. A call Sevenbox refuses (the outcome of an earlier attempt is
+unknown) goes to the model as a failed tool result and the crew carries on;
+the refund isn't made twice. Checked with crewai 1.15.52 and a real process
+kill, in [`tests/test_durable_in_agent_tools.py`](../../tests/test_durable_in_agent_tools.py).

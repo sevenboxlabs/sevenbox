@@ -39,3 +39,26 @@ test `BaseChatModel` — a complete network-free version using
 Sub-agent delegation gets its own causal root at the delegation
 decision — a sub-agent's internal work doesn't pollute the parent
 agent's frontier, and vice versa.
+
+## Durable tools
+
+If the process dies after a tool's external call and before the tool
+returns, Deep Agents doesn't know the call went out: running the agent again
+makes the call again. Make that call a durable
+`sevenbox_sdk` call inside the tool, with `issue_refund`, its reconciler
+and `session.recover()` exactly as in [durable tools](durable-tools.md):
+
+```python
+from langchain_core.tools import tool
+
+@tool
+def refund_customer(refund_request_id: str, amount: int) -> str:
+    """Refund a customer."""
+    return json.dumps(issue_refund(request, refund_request_id, amount).value)
+```
+
+Sync tools run on a worker thread, and the session reaches them. A call
+Sevenbox refuses (the outcome of an earlier attempt is unknown) ends the
+run: `invoke()` raises `OperationAttemptedError`. Run `session.recover()`
+before starting the agent again after a restart. Checked with deepagents
+0.7.53 and a real process kill, in [`tests/test_durable_in_agent_tools.py`](../../tests/test_durable_in_agent_tools.py).

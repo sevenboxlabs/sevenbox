@@ -8,14 +8,14 @@ actually does.
 
 ```bash
 python3.12 -m venv venv && source venv/bin/activate   # Windows: py -3.12 -m venv venv && venv\Scripts\activate
-pip install warrant_core-0.2.1-<your-platform-and-python-tag>.whl
+pip install warrant_core-0.2.2-<your-platform-and-python-tag>.whl
 git clone https://github.com/sevenboxlabs/sevenbox.git && cd sevenbox
 pip install -e .
 ```
 
 The wheel is the compiled `warrant-core` engine. Download the one for your
 OS and Python version from the
-[Releases page](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.1);
+[Releases page](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.2);
 neither package is on PyPI yet. `pip install -e .` then installs Sevenbox
 itself and resolves its `warrant-core` requirement against that wheel.
 

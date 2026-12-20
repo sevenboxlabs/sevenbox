@@ -27,3 +27,9 @@ log (`tests/fixtures/mastra_kyc_sequential_log.jsonl`).
 adapter — there's no way for Sevenbox to influence a Mastra run while it's
 happening (no cached-response short-circuiting mid-run), because
 Warrant construction only happens after the fact, in Python, once.
+
+## Durable tools
+
+Not covered. Mastra's tools run in Node, and `sevenbox_sdk` is Python, so
+there's nothing on the Mastra side to make durable yet. See
+[durable tools](durable-tools.md).

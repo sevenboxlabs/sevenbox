@@ -32,10 +32,11 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def child(step, workdir, *, durable=True, crash=False, style="sync"):
     pythonpath = os.pathsep.join(p for p in (REPO, os.environ.get("PYTHONPATH")) if p)
-    env = dict(os.environ, SEVENBOX_ACCEPT_TERMS="1", PYTHONPATH=pythonpath)
+    # UTF-8 both ways; see child() in test_durable_in_agent_tools.py.
+    env = dict(os.environ, SEVENBOX_ACCEPT_TERMS="1", PYTHONPATH=pythonpath, PYTHONIOENCODING="utf-8")
     proc = subprocess.run(
         [sys.executable, CHILD, step, "1" if durable else "0", "1" if crash else "0", style, str(workdir)],
-        capture_output=True, text=True, env=env, timeout=180,
+        capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=180,
     )
     lines = [l for l in proc.stdout.splitlines() if l.startswith("{")]
     return proc.returncode, (json.loads(lines[-1]) if lines else None), proc.stderr

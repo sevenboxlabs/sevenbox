@@ -55,3 +55,26 @@ are still recorded. Before 2.13, ADK dropped them.
 `RunConfig(tool_thread_pool_config=ToolThreadPoolConfig())`, from 2.11 they
 run on real worker threads, and each one still gets the right parents.
 Before 2.11 that setting only applied to the live (voice) flow.
+
+## Durable tools
+
+If the process dies after a tool's external call and before the tool
+returns, Google ADK doesn't know the call went out: running the agent again
+makes the call again. Make that call a durable
+`sevenbox_sdk` call inside the tool, with `issue_refund`, its reconciler
+and `session.recover()` exactly as in [durable tools](durable-tools.md):
+
+```python
+def refund_customer(refund_request_id: str, amount: int) -> str:
+    """Refund a customer."""
+    return json.dumps(issue_refund(request, refund_request_id, amount).value)
+
+agent = LlmAgent(name="support_agent", model=your_model, tools=[refund_customer])
+```
+
+`runner.run()` drives the agent on a thread of its own, so even a single
+tool call runs off the calling thread; the session reaches it. A call
+Sevenbox refuses (the outcome of an earlier attempt is unknown) ends the
+run from google-adk 2.8: `runner.run()` raises `OperationAttemptedError`.
+Run `session.recover()` before starting the agent again after a restart.
+Checked with google-adk 2.17.1 and a real process kill, in [`tests/test_durable_in_agent_tools.py`](../../tests/test_durable_in_agent_tools.py).

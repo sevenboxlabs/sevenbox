@@ -34,11 +34,12 @@ def store_backend(request, monkeypatch):
 
 
 def phase(case, name, workdir):
-    env = dict(os.environ, SEVENBOX_ACCEPT_TERMS="1", PYTHONPATH=REPO)
+    # UTF-8 both ways; see child() in test_durable_in_agent_tools.py.
+    env = dict(os.environ, SEVENBOX_ACCEPT_TERMS="1", PYTHONPATH=REPO, PYTHONIOENCODING="utf-8")
     env.pop("CRASH_BEFORE_EXTERNAL_CALL", None)
     proc = subprocess.run(
         [sys.executable, HARNESS, case, name, str(workdir)],
-        capture_output=True, text=True, env=env,
+        capture_output=True, encoding="utf-8", errors="replace", env=env,
     )
     reports = {}
     for line in proc.stdout.splitlines():
