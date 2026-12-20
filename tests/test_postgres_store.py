@@ -376,14 +376,15 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def run_phase(case, name, workdir, conninfo=None):
-    env = dict(os.environ, SEVENBOX_ACCEPT_TERMS="1", PYTHONPATH=REPO)
+    # UTF-8 both ways; see child() in test_durable_in_agent_tools.py.
+    env = dict(os.environ, SEVENBOX_ACCEPT_TERMS="1", PYTHONPATH=REPO, PYTHONIOENCODING="utf-8")
     env.pop("CRASH_BEFORE_EXTERNAL_CALL", None)
     env.pop("SEVENBOX_TEST_STORE_CONNINFO", None)
     if conninfo:
         env["SEVENBOX_TEST_STORE_CONNINFO"] = conninfo
     proc = subprocess.run(
         [sys.executable, HARNESS, case, name, str(workdir)],
-        capture_output=True, text=True, env=env,
+        capture_output=True, encoding="utf-8", errors="replace", env=env,
     )
     reports = {}
     for line in proc.stdout.splitlines():
@@ -477,9 +478,40 @@ def not_found_reconciler():
 @pytest.fixture
 def without_claims(monkeypatch):
     """The store with its claims switched off: what any shared store without
-    them does."""
+    them does. Its intent lookup goes too, since it answers from the intent
+    claim; the engine then finds intents by reading every record."""
     monkeypatch.setattr(postgres_store, "_claim", lambda warrant: None)
     monkeypatch.setattr(postgres_store, "_settled_attempt", lambda warrant: None)
+    monkeypatch.delattr(PostgresWarrantStore, "find_durable_intent")
+
+
+def reads_then_waits(on_first_read):
+    """A PostgresWarrantStore that calls `on_first_read` right after its first
+    read, whichever read begin_operation() makes first: the intent lookup
+    (find_durable_intent, warrant-core 0.2.2) or, on a store without it,
+    reading every record. Holding every worker there is what makes them all
+    see "not started" before any of them writes."""
+
+    class ReadsThenWaits(PostgresWarrantStore):
+        waited = False
+
+        def _first_read(self):
+            if not self.waited:
+                self.waited = True
+                on_first_read()
+
+        def all(self):
+            rows = super().all()
+            self._first_read()
+            return rows
+
+    if hasattr(PostgresWarrantStore, "find_durable_intent"):
+        def find_durable_intent(self, operation_id):
+            found = PostgresWarrantStore.find_durable_intent(self, operation_id)
+            self._first_read()
+            return found
+        ReadsThenWaits.find_durable_intent = find_durable_intent
+    return ReadsThenWaits
 
 
 def race(conninfo, *, workers=2, stagger=0.0, distinct_reads=False):
@@ -490,18 +522,15 @@ def race(conninfo, *, workers=2, stagger=0.0, distinct_reads=False):
     issue_refund = make_refund(calls)
     barrier = threading.Barrier(workers)
     outcomes = {}
+    held = []
 
-    class ReadsThenWaits(PostgresWarrantStore):
-        waited = False
+    def hold():
+        held.append(threading.current_thread().name)
+        barrier.wait(timeout=10)
+        if threading.current_thread().name == "pod-b":
+            threading.Event().wait(stagger)
 
-        def all(self):
-            rows = super().all()
-            if not self.waited:
-                self.waited = True
-                barrier.wait(timeout=10)
-                if threading.current_thread().name == "pod-b":
-                    threading.Event().wait(stagger)
-            return rows
+    ReadsThenWaits = reads_then_waits(hold)
 
     def worker():
         name = threading.current_thread().name
@@ -513,6 +542,7 @@ def race(conninfo, *, workers=2, stagger=0.0, distinct_reads=False):
     threads = [threading.Thread(target=worker, name=n) for n in names[:workers]]
     [t.start() for t in threads]
     [t.join() for t in threads]
+    assert len(held) == workers, held   # every worker read before any wrote
     return calls, outcomes
 
 
@@ -589,16 +619,13 @@ def test_two_workers_whose_clocks_read_the_same_instant_send_it_once(pg_conninfo
     )
     barrier = threading.Barrier(2)
     results = {}
+    held = []
 
-    class ReadsThenWaits(PostgresWarrantStore):
-        waited = False
+    def hold():   # both read "not started" before either writes
+        held.append(threading.current_thread().name)
+        barrier.wait(timeout=10)
 
-        def all(self):
-            rows = super().all()
-            if not self.waited:
-                self.waited = True
-                barrier.wait(timeout=10)   # both read "not started" before either writes
-            return rows
+    ReadsThenWaits = reads_then_waits(hold)
 
     def worker():
         with ReadsThenWaits(pg_conninfo) as s:
@@ -613,6 +640,7 @@ def test_two_workers_whose_clocks_read_the_same_instant_send_it_once(pg_conninfo
     threads = [threading.Thread(target=worker, name=n) for n in ("pod-a", "pod-b")]
     [t.start() for t in threads]
     [t.join() for t in threads]
+    assert len(held) == 2, held
     allowed = [r for r in results.values() if isinstance(r, OperationAttempt)]
     refused = [r for r in results.values() if isinstance(r, OperationAttemptedError)]
     assert len(allowed) == 1 and len(refused) == 1, results
