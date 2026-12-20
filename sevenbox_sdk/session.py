@@ -234,8 +234,9 @@ class SevenboxSession:
         source_kind: SourceKind = SourceKind.HUMAN,
         epistemic: Optional[EpistemicClass] = None,
     ) -> OperationStatus:
-        """A person's decision about an unresolved operation -- thin wrapper over
-        warrant_core.resolve_operation(), which holds the rules."""
+        """A person's decision about an unresolved or conflicting operation --
+        thin wrapper over warrant_core.resolve_operation(), which holds the
+        rules. Conflicting operations need warrant-core 0.2.2 or later."""
         return resolve_operation(
             self.store, operation_id, outcome, reason,
             evidence_id=evidence.warrant_id if evidence is not None else None,

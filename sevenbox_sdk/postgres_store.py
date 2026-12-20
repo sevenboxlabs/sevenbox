@@ -334,6 +334,20 @@ class PostgresWarrantStore:
             ).fetchall()
         return [_row_to_warrant(r) for r in rows]
 
+    def find_durable_intent(self, operation_id: str) -> Optional[Warrant]:
+        """The Intent recorded for `operation_id`, if any: the same answer as
+        warrant_core.find_intent(), from the intent claim's unique index
+        instead of reading every record. Only the first Intent for an
+        operation is ever stored (case 1), and it takes the claim when it's
+        written. warrant-core 0.2.2 and later use this, so a first durable
+        call doesn't read the whole store."""
+        with self._lock:
+            row = self._one(
+                f"SELECT {_COLUMNS} FROM {_WARRANTS} WHERE durable_claim = %s",
+                (f"intent:{operation_id}",),
+            )
+        return None if row is None else _row_to_warrant(row)
+
     def ancestors(self, warrant_id: str) -> Set[str]:
         with self._lock:
             rows = self._conn.execute(

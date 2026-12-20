@@ -218,7 +218,7 @@ def issue_refund(decision, refund_request_id, order_id, amount, requested_at):
 | `attempted` | The call started and its result was never recorded, usually because the process stopped. It also shows while a call is still running. | Run `session.recover()`. Calling it again is refused until then. |
 | `confirmed_absent` | The target system confirmed the action never happened. | Call it again. It retries with the same operation id. |
 | `unresolved` | The reconciler couldn't tell whether the action happened. | Check the target system and record what you find with `session.resolve_operation()`. Calls are refused until then. |
-| `conflicting` | The records disagree about whether the action happened. | Check the target system before doing anything else. Sevenbox never settles this on its own and refuses new calls. Resolving it from the SDK isn't supported yet. |
+| `conflicting` | The records disagree about whether the action happened. | Check the target system and record what you find with `session.resolve_operation()`. Sevenbox never settles this on its own and refuses new calls until then. |
 
 A call that's refused raises `OperationAttemptedError`, with a message that
 says which of these cases it is.
@@ -294,6 +294,27 @@ Use it on an `unresolved` operation, after checking the target system.
 `result` is what later calls get back. `DID_NOT_OCCUR` makes it
 `confirmed_absent`, so it can be retried. Resolving it again with the same
 answer does nothing, and a different answer is refused.
+
+It also settles a `conflicting` operation (warrant-core 0.2.2 and later).
+That usually means a result was recorded for an attempt that had already
+been confirmed absent. Nothing is deleted. Your decision supersedes each
+record that contradicts it, and the reason you give goes on each of those
+corrections.
+
+- `OCCURRED` keeps the recorded result. The operation becomes `confirmed`,
+  and later calls get that result back. `result` isn't accepted here. If a
+  retry already ran after the absence was recorded, Sevenbox stops
+  following it. Check the target system for a duplicate. If the retry's
+  result was recorded, its compensation obligation shows up in
+  `find_transitive_obligations()`.
+- `DID_NOT_OCCUR` marks the recorded result as wrong. The operation goes
+  back to what its other records say, usually `confirmed_absent`, so it can
+  be retried. No compensation is owed for that result, since nothing
+  happened. Anything irreversible that ran because of it, like an email
+  saying the refund went out, still owes one.
+
+If the process dies part way, the operation stays `conflicting`, and the
+same call finishes the job.
 
 ### Corrections and compensation
 
