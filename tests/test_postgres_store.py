@@ -566,6 +566,58 @@ def test_six_workers_starting_the_same_refund_send_it_once(pg_conninfo):
     assert sum(o == "called" for o in outcomes.values()) == 1
 
 
+def test_two_workers_whose_clocks_read_the_same_instant_send_it_once(pg_conninfo):
+    """The six-worker race above failed now and then on Windows, with two or
+    three refunds and a single clock record: workers released together read
+    the same instant (the clock moves in steps of about a millisecond), wrote
+    byte-identical clocks, so the same content-addressed Warrant, and add()
+    took the second as the idempotent re-add of the first. Here both workers
+    are given the same instant on purpose. warrant-core 0.2.1 makes every
+    clock distinct, so the claim refuses the second."""
+    from warrant_core.durable import OperationAttempt, begin_operation, build_intent
+
+    same_instant = datetime(2026, 12, 20, 5, 51, 45, 473636, tzinfo=timezone.utc)
+    with PostgresWarrantStore(pg_conninfo) as s:
+        decision = s.add(create_warrant(
+            content={"order_id": "4471", "amount": 50}, source_kind=SourceKind.AXIOM,
+            epistemic=EpistemicClass.VERIFIED, reversibility=ReversibilityClass.PURE,
+        ))
+    intent = build_intent(
+        operation="issue_refund", identity={"order_id": "4471", "amount": 50},
+        identity_parent_ids=(), call_parent_ids=(decision.id,),
+        source_kind=SourceKind.TOOL, reversibility=ReversibilityClass.IRREVERSIBLE,
+    )
+    barrier = threading.Barrier(2)
+    results = {}
+
+    class ReadsThenWaits(PostgresWarrantStore):
+        waited = False
+
+        def all(self):
+            rows = super().all()
+            if not self.waited:
+                self.waited = True
+                barrier.wait(timeout=10)   # both read "not started" before either writes
+            return rows
+
+    def worker():
+        with ReadsThenWaits(pg_conninfo) as s:
+            try:
+                results[threading.current_thread().name] = begin_operation(
+                    s, intent, request={"order_id": "4471"}, call_parent_ids=(decision.id,),
+                    now=same_instant,
+                )
+            except OperationAttemptedError as exc:
+                results[threading.current_thread().name] = exc
+
+    threads = [threading.Thread(target=worker, name=n) for n in ("pod-a", "pod-b")]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    allowed = [r for r in results.values() if isinstance(r, OperationAttempt)]
+    refused = [r for r in results.values() if isinstance(r, OperationAttemptedError)]
+    assert len(allowed) == 1 and len(refused) == 1, results
+
+
 def in_flight_scenario(conninfo, recover_kwargs):
     """pod-a's refund is in flight (its clock is written, the call hasn't
     returned) while another worker runs recover() and then the same refund."""

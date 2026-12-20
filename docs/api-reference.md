@@ -326,7 +326,9 @@ with PostgresWarrantStore("postgresql://user:password@db:5432/app") as store, \
   string.
 - If two workers start the same operation at the same moment, one of them
   runs it and the other gets `OperationAttemptedError` before acting. The
-  database enforces this, so it holds across machines.
+  database enforces this, so it holds across machines. It needs
+  warrant-core 0.2.1 or later: with 0.2.0, two workers whose clocks read the
+  same instant could both run it.
 - Pass `older_than` to `recover()`, longer than your slowest call including
   timeouts. Without it, a worker running `recover()` while another worker's
   call is still in flight can get `NotFound` from the target and let the
