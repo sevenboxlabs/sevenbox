@@ -1,8 +1,11 @@
 # AWS Strands Agents
 
 ```bash
-pip install "warrant-core[strands]"
+pip install "sevenbox[strands] @ git+https://github.com/sevenboxlabs/sevenbox.git"
 ```
+
+Install the compiled `warrant-core` wheel for your platform first, as in the
+[README](../../README.md#install). Neither package is on PyPI yet.
 
 Wrap the run in `sevenbox_strands_run()`, pass `hooks=[krun.observer]` when
 constructing the `Agent`. `AfterToolCallEvent` bundles the call, its

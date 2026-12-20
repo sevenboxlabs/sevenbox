@@ -10,6 +10,7 @@ first ten adapters in this package, stated explicitly, the same disclosure conve
 """
 import logging
 import threading
+from importlib.metadata import version as _installed_version
 from typing import Any
 
 import pytest
@@ -29,6 +30,16 @@ from sevenbox_adapters.google_adk_adapter import (  # noqa: E402
 )
 
 logging.disable(logging.CRITICAL)  # ADK logs full tracebacks for tool errors -- silence for clean test output
+
+# Framework behavior that changed between google-adk releases, each boundary
+# found by running the same probe against every minor release from 2.6.3 to
+# 2.17.1 (2026-12-18), not read from a changelog. The adapter's own logic is
+# the same on both sides of every boundary; these only decide which framework
+# fact each test pins.
+ADK_VERSION = tuple(int(p) for p in _installed_version("google-adk").split(".")[:2])
+RAISES_ON_TOOL_ERROR = ADK_VERSION >= (2, 8)    # runner.run() re-raises a tool's exception after its error Event
+POOL_IN_REGULAR_FLOW = ADK_VERSION >= (2, 11)   # RunConfig.tool_thread_pool_config reaches the regular flow
+SIBLING_SURFACED = ADK_VERSION >= (2, 13)       # a successful sibling of a failed call arrives in its own Event
 
 
 def lookup_order(order_id: str) -> str:
@@ -202,21 +213,21 @@ def test_sequential_calls_still_chain_correctly_when_not_parallel():
     assert watchlist_w.parent_ids == (lookup_w.id,), "the later, sequential call must chain onto the first"
 
 
-# --- Real concurrency: sync tools do NOT genuinely parallelize in the ---
-# --- regular flow (module docstring question 3) -- confirmed here too. ---
+# --- Real concurrency (module docstring question 3): sync tools share one ---
+# --- thread by default; tool_thread_pool_config puts them on real worker ---
+# --- threads in the regular flow from 2.11 on, and only in the live flow ---
+# --- before that. ---
 
-def test_sync_tools_do_not_run_concurrently_in_the_regular_flow_even_with_thread_pool_config():
+def _two_slow_sync_tools(threads_seen):
     import time
 
-    executor_threads = []
-
     def slow_lookup_order(order_id: str) -> str:
-        executor_threads.append(threading.current_thread().ident)
+        threads_seen.append(threading.current_thread().ident)
         time.sleep(0.2)
         return f"status for {order_id}: shipped"
 
     def fast_check_watchlist(applicant_id: str) -> str:
-        executor_threads.append(threading.current_thread().ident)
+        threads_seen.append(threading.current_thread().ident)
         time.sleep(0.02)
         return f"watchlist result for {applicant_id}: clear"
 
@@ -228,39 +239,76 @@ def test_sync_tools_do_not_run_concurrently_in_the_regular_flow_even_with_thread
             ]
         return None
 
-    runner, session = _new_runner(script, [slow_lookup_order, fast_check_watchlist])
+    return script, [slow_lookup_order, fast_check_watchlist]
 
-    t0 = time.time()
-    events = _run(
-        runner, session, "go",
-        run_config=RunConfig(tool_thread_pool_config=ToolThreadPoolConfig()),
+
+def test_sync_tools_share_one_thread_by_default_and_the_thread_pool_config_reaches_the_regular_flow_from_2_11():
+    default_threads, pool_threads = [], []
+    script, tools = _two_slow_sync_tools(default_threads)
+    runner, session = _new_runner(script, tools)
+    _run(runner, session)
+    assert len(set(default_threads)) == 1, f"without the config, both sync tools ran on one thread on every version probed, got {default_threads}"
+
+    script, tools = _two_slow_sync_tools(pool_threads)
+    runner, session = _new_runner(script, tools)
+    _run(runner, session, run_config=RunConfig(tool_thread_pool_config=ToolThreadPoolConfig()))
+    expected = 2 if POOL_IN_REGULAR_FLOW else 1
+    assert len(set(pool_threads)) == expected, (
+        f"google-adk {ADK_VERSION}: expected {expected} worker thread(s) with "
+        f"tool_thread_pool_config, got {pool_threads} -- if this changed, "
+        f"re-examine module docstring question 3"
     )
-    elapsed = time.time() - t0
-
-    assert len(set(executor_threads)) == 1, (
-        f"expected both sync tool bodies to run on the SAME thread (no real "
-        f"parallel dispatch in the regular flow, config or no config), got "
-        f"{executor_threads}"
-    )
-    assert elapsed > 0.2 + 0.02 - 0.05, (
-        f"expected roughly sequential timing (sum of both sleeps), got "
-        f"{elapsed}s -- if this ever starts showing ~max() timing instead, "
-        f"tool_thread_pool_config started applying to the regular flow -- "
-        f"re-examine and update the module docstring"
-    )
 
 
-# --- Errors are real, recorded facts -- and a partial-batch-failure ---
-# --- limitation matching smolagents' own discovery, for a related but ---
-# --- distinct underlying reason (asyncio.gather without ---
-# --- return_exceptions=True, not a framework-level discard decision). ---
+def test_parallel_siblings_get_independent_parents_when_they_run_on_real_worker_threads():
+    """The adapter consumes Events on the caller's thread, so tool bodies
+    running on ADK's worker threads (2.11+, with the config) never touch its
+    session. Verified rather than argued: same parents as the serialized case."""
+    threads_seen = []
+    script, tools = _two_slow_sync_tools(threads_seen)
+    runner, session = _new_runner(script, tools)
 
-def test_error_produces_no_warrant_and_does_not_crash_the_run():
-    """This test may trigger a `PytestUnhandledThreadExceptionWarning`
-    from ADK's own internal background thread (`_asyncio_thread_main`)
-    re-raising the same tool exception during its own cleanup path --
-    confirmed benign, not a sign of lost data, by the direct assertion
-    below (see module docstring question 6's footnote)."""
+    with sevenbox_google_adk_run() as krun:
+        krun.session.start("run checks")
+        for e in _run(runner, session, "run checks", run_config=RunConfig(tool_thread_pool_config=ToolThreadPoolConfig())):
+            krun.observe(e)
+
+    if POOL_IN_REGULAR_FLOW:
+        assert len(set(threads_seen)) == 2, "this test must really exercise worker threads on 2.11+"
+    warrants = list(krun.session.store.all())
+    axiom = next(w for w in warrants if w.source_kind == SourceKind.AXIOM)
+    lookup_w = next(w for w in warrants if "status for" in str(w.content))
+    watchlist_w = next(w for w in warrants if "watchlist result" in str(w.content))
+    assert lookup_w.parent_ids == (axiom.id,)
+    assert watchlist_w.parent_ids == (axiom.id,)
+    assert krun.session.frontier()
+    assert {w.id for w in (lookup_w, watchlist_w)} == set(krun.session._frontier)
+
+
+# --- Errors (module docstring question 6). ADK yields an error Event on ---
+# --- every version; from 2.8 runner.run() then re-raises the tool's own ---
+# --- exception, so these tests observe Events one at a time and catch ---
+# --- the raise, the way an application on a current version has to. ---
+
+def _observe_until_done(krun, runner, session, message="go"):
+    """Observes each Event as ADK yields it and returns whatever exception
+    ended the run (None if it ended normally). Collecting into a list first
+    would lose the Events yielded before a 2.8+ raise."""
+    try:
+        for e in runner.run(
+            user_id="user1", session_id=session.id,
+            new_message=types.Content(role="user", parts=[types.Part(text=message)]),
+        ):
+            krun.observe(e)
+    except Exception as e:  # noqa: BLE001
+        return e
+    return None
+
+
+def test_a_tool_error_produces_no_warrant_and_leaves_no_pending_state():
+    """Before 2.8 this may trigger a `PytestUnhandledThreadExceptionWarning`
+    from ADK's own background thread re-raising the tool exception during
+    its cleanup -- benign, as the assertions on the store show."""
     def erroring_tool(x: str) -> str:
         raise ValueError(f"boom: {x}")
 
@@ -273,24 +321,25 @@ def test_error_produces_no_warrant_and_does_not_crash_the_run():
 
     with sevenbox_google_adk_run() as krun:
         krun.session.start("go")
-        events = _run(runner, session)  # must not raise
-        for e in events:
-            krun.observe(e)
+        raised = _observe_until_done(krun, runner, session)
 
+    if RAISES_ON_TOOL_ERROR:
+        assert isinstance(raised, ValueError) and str(raised) == "boom: hi", f"google-adk {ADK_VERSION} should re-raise the tool's exception, got {raised!r}"
+    else:
+        assert raised is None, f"google-adk {ADK_VERSION} should end the run normally, got {raised!r}"
     assert len(krun.session.store) == 1  # axiom only -- no Warrant for the failed call
     axiom = next(w for w in krun.session.store.all() if w.source_kind == SourceKind.AXIOM)
     assert axiom.content == "go"
+    assert krun.session._pending_calls == {}
+    assert krun.session._batch_parent_ids is None
 
 
-def test_KNOWN_LIMITATION_a_parallel_sibling_that_succeeded_is_still_lost_when_another_sibling_errors():
-    """When one call in a parallel batch raises, `asyncio.gather(*tasks)`
-    (no `return_exceptions=True`) discards whatever the OTHER gathered
-    task already returned -- confirmed empirically: the successful
-    sibling's real, computed result never appears in any `Event`. The
-    identical failure shape smolagents has, for a related but distinct
-    underlying reason (there, the framework's own generator raises
-    before yielding any `ToolOutput` for the batch; here, `asyncio.
-    gather`'s own semantics discard an already-available result)."""
+def test_when_one_parallel_call_fails_the_successful_sibling_is_kept_from_adk_2_13():
+    """Before 2.13, `asyncio.gather(*tasks)` without `return_exceptions=True`
+    discarded the sibling that had already succeeded: its result never
+    appeared in any Event, the same loss smolagents has. From 2.13, ADK
+    yields that result in its own Event before the error Event, and this
+    adapter records it with no change on its side."""
     def ok_tool(x: str) -> str:
         return f"ok: {x}"
 
@@ -309,18 +358,63 @@ def test_KNOWN_LIMITATION_a_parallel_sibling_that_succeeded_is_still_lost_when_a
 
     with sevenbox_google_adk_run() as krun:
         krun.session.start("go")
-        for e in _run(runner, session):
-            krun.observe(e)
+        raised = _observe_until_done(krun, runner, session)
 
-    contents = [w.content for w in krun.session.store.all()]
-    assert not any("ok: a" in str(c) for c in contents), (
-        "if this ever starts passing, google-adk itself started surfacing "
-        "successful siblings of a failed parallel batch -- re-examine and "
-        "update the module docstring"
-    )
+    assert (raised is not None) == RAISES_ON_TOOL_ERROR
+    warrants = list(krun.session.store.all())
+    axiom = next(w for w in warrants if w.source_kind == SourceKind.AXIOM)
+    kept = [w for w in warrants if w.content == "ok: a"]
+    if SIBLING_SURFACED:
+        assert len(kept) == 1, f"google-adk {ADK_VERSION} surfaces the successful sibling; the adapter must record it"
+        assert kept[0].parent_ids == (axiom.id,)
+        assert kept[0].effect_record.source_name == "ok_tool"
+    else:
+        assert kept == [], f"google-adk {ADK_VERSION} discards the successful sibling; if this changed, re-examine question 6"
+    assert not any("boom" in str(w.content) for w in warrants), "the failed call never becomes a Warrant"
     # Session recovered cleanly -- no leftover pending state.
     assert krun.session._pending_calls == {}
     assert krun.session._batch_parent_ids is None
+
+
+def test_on_tool_error_callback_turns_a_failure_into_a_recorded_response():
+    """ADK's own way to keep a run going when a tool fails: the callback's
+    return value becomes the call's function_response, on every version
+    probed. The adapter cannot tell that response from a normal one, so the
+    failure is recorded as a Warrant holding whatever the callback returned,
+    next to its sibling."""
+    def ok_tool(x: str) -> str:
+        return f"ok: {x}"
+
+    def erroring_tool(x: str) -> str:
+        raise ValueError(f"boom: {x}")
+
+    def on_tool_error(tool, args, tool_context, error):
+        return {"error": f"{type(error).__name__}: {error}"}
+
+    def script(turn):
+        if turn == 1:
+            return [
+                _call_part("c1", "ok_tool", {"x": "a"}),
+                _call_part("c2", "erroring_tool", {"x": "b"}),
+            ]
+        return None
+
+    agent = LlmAgent(name="support_agent", model=ScriptedLlm(script=script), tools=[ok_tool, erroring_tool], on_tool_error_callback=on_tool_error)
+    session_service = InMemorySessionService()
+    session = session_service.create_session_sync(app_name="test_app", user_id="user1")
+    runner = Runner(app_name="test_app", agent=agent, session_service=session_service)
+
+    with sevenbox_google_adk_run() as krun:
+        krun.session.start("go")
+        raised = _observe_until_done(krun, runner, session)
+
+    assert raised is None
+    warrants = list(krun.session.store.all())
+    axiom = next(w for w in warrants if w.source_kind == SourceKind.AXIOM)
+    by_tool = {w.effect_record.source_name: w for w in warrants if w.effect_record is not None}
+    assert by_tool["ok_tool"].content == "ok: a"
+    assert by_tool["erroring_tool"].content == {"error": "ValueError: boom: b"}
+    assert by_tool["ok_tool"].parent_ids == by_tool["erroring_tool"].parent_ids == (axiom.id,)
 
 
 # --- Known limitation: concurrent sessions sharing one store lose data ---

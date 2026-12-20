@@ -1,8 +1,11 @@
 # Letta
 
 ```bash
-pip install "warrant-core[letta]"
+pip install "sevenbox[letta] @ git+https://github.com/sevenboxlabs/sevenbox.git"
 ```
+
+Install the compiled `warrant-core` wheel for your platform first, as in the
+[README](../../README.md#install). Neither package is on PyPI yet.
 
 Structurally different from every other adapter here: Letta's real
 boundary is an HTTP API (a running Letta server), not an in-process

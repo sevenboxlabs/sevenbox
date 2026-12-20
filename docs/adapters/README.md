@@ -18,22 +18,29 @@ model/tool scaffolding to run at all (most of them), the page shows
 the Sevenbox-specific wiring and points to the test file for a complete,
 runnable, network-free reference.
 
-| Framework | Install extra | Page |
+Every adapter installs the same way, after the compiled `warrant-core` wheel
+from the [README](../../README.md#install):
+
+```bash
+pip install "sevenbox[<extra>] @ git+https://github.com/sevenboxlabs/sevenbox.git"
+```
+
+| Framework | Extra | Page |
 |---|---|---|
-| LangGraph | `pip install "warrant-core[langgraph]"` | [langgraph.md](langgraph.md) |
-| OpenAI Agents SDK | `pip install "warrant-core[openai-agents]"` | [openai-agents.md](openai-agents.md) |
-| PydanticAI | `pip install "warrant-core[pydantic-ai]"` | [pydantic-ai.md](pydantic-ai.md) |
-| CrewAI | `pip install "warrant-core[crewai]"` | [crewai.md](crewai.md) |
-| Deep Agents | `pip install "warrant-core[deep-agents]"` | [deep-agents.md](deep-agents.md) |
-| Microsoft Agent Framework | `pip install "warrant-core[agent-framework]"` | [agent-framework.md](agent-framework.md) |
+| LangGraph | `[langgraph]` | [langgraph.md](langgraph.md) |
+| OpenAI Agents SDK | `[openai-agents]` | [openai-agents.md](openai-agents.md) |
+| PydanticAI | `[pydantic-ai]` | [pydantic-ai.md](pydantic-ai.md) |
+| CrewAI | `[crewai]` | [crewai.md](crewai.md) |
+| Deep Agents | `[deep-agents]` | [deep-agents.md](deep-agents.md) |
+| Microsoft Agent Framework | `[agent-framework]` | [agent-framework.md](agent-framework.md) |
 | Mastra | — (log importer, no Python extra; see page) | [mastra.md](mastra.md) |
-| OpenHands | `pip install "warrant-core[openhands]"` | [openhands.md](openhands.md) |
-| LlamaIndex Agents | `pip install "warrant-core[llamaindex]"` | [llamaindex.md](llamaindex.md) |
-| Smolagents | `pip install "warrant-core[smolagents]"` | [smolagents.md](smolagents.md) |
-| Letta | `pip install "warrant-core[letta]"` | [letta.md](letta.md) |
-| Google ADK | `pip install "warrant-core[google-adk]"` | [google-adk.md](google-adk.md) |
-| AWS Strands Agents | `pip install "warrant-core[strands]"` | [strands.md](strands.md) |
-| Haystack Agents | `pip install "warrant-core[haystack]"` | [haystack.md](haystack.md) |
+| OpenHands | `[openhands]` | [openhands.md](openhands.md) |
+| LlamaIndex Agents | `[llamaindex]` | [llamaindex.md](llamaindex.md) |
+| Smolagents | `[smolagents]` | [smolagents.md](smolagents.md) |
+| Letta | `[letta]` | [letta.md](letta.md) |
+| Google ADK | `[google-adk]` | [google-adk.md](google-adk.md) |
+| AWS Strands Agents | `[strands]` | [strands.md](strands.md) |
+| Haystack Agents | `[haystack]` | [haystack.md](haystack.md) |
 
 No framework at all? See the [quickstart](../quickstart.md) — `sevenbox_sdk`'s
 own decorators need no adapter and no extra install.
