@@ -33,8 +33,8 @@ from warrant_core import (
     supersede,
 )
 from sevenbox_sdk import (
-    Found, NotFound, ResolutionOutcome, SevenboxSession, Unknown, current_operation_id,
-    derive, irreversible, reconciler, tool,
+    Found, NotFound, PostgresWarrantStore, ResolutionOutcome, SevenboxSession, Unknown,
+    current_operation_id, derive, irreversible, reconciler, tool,
 )
 from sevenbox_sdk import durable as sdk_durable
 from sevenbox_sdk.durable import Reconciler
@@ -51,9 +51,14 @@ def isolated_reconcilers():
     sdk_durable._RECONCILERS.update(saved)
 
 
-@pytest.fixture
-def store(tmp_path):
-    s = SqliteWarrantStore(str(tmp_path / "store.db"))
+@pytest.fixture(params=["sqlite", "postgres"])
+def store(request, tmp_path):
+    """Every test that takes `store` runs against both persistent stores; the
+    postgres run is skipped when there's no server (tests/conftest.py)."""
+    if request.param == "postgres":
+        s = PostgresWarrantStore(request.getfixturevalue("pg_conninfo"))
+    else:
+        s = SqliteWarrantStore(str(tmp_path / "store.db"))
     yield s
     s.close()
 
@@ -548,6 +553,29 @@ def test_none_result_is_recorded_and_not_repeated(store):
         assert issue_refund(decision, "4471", 50) is None
     assert len(calls) == 1
     assert operations(store) == [("issue_refund", OperationState.CONFIRMED)]
+
+
+def test_recover_older_than_leaves_a_younger_attempt_alone(tmp_path):
+    """With a store that keeps no clock of its own (SqliteWarrantStore), an
+    attempt's age is `now` minus its recorded start. PostgresWarrantStore
+    measures it with the database's clock instead (test_postgres_store.py)."""
+    calls = []
+    with SqliteWarrantStore(str(tmp_path / "store.db")) as s:
+        _attempt_and_fail(s, calls)
+        with SevenboxSession(store=s) as session:
+            (attempted,) = session.operations()
+            started = attempted.started_at
+            (young,) = session.recover(
+                checker(NotFound()), older_than=timedelta(hours=1),
+                now=started + timedelta(minutes=30),
+            )
+            assert young.state == OperationState.ATTEMPTED
+            (old,) = session.recover(
+                checker(NotFound()), older_than=timedelta(hours=1),
+                now=started + timedelta(hours=2),
+            )
+            assert old.state == OperationState.CONFIRMED_ABSENT
+    assert len(calls) == 1
 
 
 def test_recover_without_a_reconciler_or_with_one_that_raises_leaves_it_attempted(store):
