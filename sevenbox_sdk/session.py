@@ -18,7 +18,7 @@ limitation (matching by parent_ids only), as Phase 2.
 from __future__ import annotations
 
 from contextvars import ContextVar
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Union
 
 from warrant_core import (
@@ -26,6 +26,7 @@ from warrant_core import (
     DischargeOutcome,
     DurableOperationError,
     EpistemicClass,
+    OperationAttemptedError,
     OperationState,
     OperationStatus,
     Origin,
@@ -40,6 +41,7 @@ from warrant_core import (
     find_operations,
     find_transitive_obligations,
     find_unknown_outcome_obligations,
+    operation_status,
     reconcile_operation,
     resolve_operation,
 )
@@ -49,6 +51,21 @@ from .durable import Reconciler, registered_reconciler
 from .traced import Traced
 
 _current_session: ContextVar[Optional["SevenboxSession"]] = ContextVar("sevenbox_session", default=None)
+
+
+def _attempt_age(store: Any, status: OperationStatus, now: datetime) -> Optional[timedelta]:
+    """How old the current attempt is: by the store's own clock when it keeps
+    one (age_of), anchored on the clock record or, before one is written, on
+    the attempt itself; otherwise from the attempt's recorded start."""
+    age_of = getattr(store, "age_of", None)
+    if age_of is not None:
+        anchor = status.attempt_clock.id if status.attempt_clock is not None else status.current_attempt_id
+        age = age_of(anchor)
+        if age is not None:
+            return age
+    if status.started_at is not None:
+        return now - status.started_at
+    return None
 
 
 def require_session() -> "SevenboxSession":
@@ -124,6 +141,7 @@ class SevenboxSession:
         reconcilers: Optional[Dict[str, Reconciler]] = None,
         *,
         now: Optional[datetime] = None,
+        older_than: Optional[timedelta] = None,
     ) -> List[OperationStatus]:
         """Reconcile every attempted durable operation with its target system,
         using the reconciler registered for it (@reconciler) -- or, when
@@ -134,7 +152,23 @@ class SevenboxSession:
         call, after reconciling. An operation with no reconciler is left
         attempted. A reconciler that raises leaves its operation attempted and
         propagates the exception: that's a failure to reach the target, not
-        an answer, so recover() can simply run again later."""
+        an answer, so recover() can simply run again later.
+
+        `older_than` leaves alone every attempt younger than that, returned
+        still attempted. Use it whenever several workers share a store
+        (PostgresWarrantStore): an attempt that young may be another worker's
+        call still in flight, and reconciling it would get NotFound and make
+        the operation retryable while it's being made. Set it longer than your
+        slowest call, timeouts included. An attempt's age comes from the
+        store's own clock when it has one (PostgresWarrantStore.age_of), so
+        it's the same for every worker and covers an attempt whose clock
+        record wasn't written yet; otherwise it's `now` minus the attempt's
+        start time, and an attempt with no clock record is reconciled.
+
+        If the attempt changes while its reconciler runs (another worker
+        writes its clock, or records it), nothing is recorded for it and it's
+        returned as it now stands."""
+        current = now or datetime.now(timezone.utc)
         results: List[OperationStatus] = []
         for status in find_operations(self.store):
             if status.state in (OperationState.CONFIRMED, OperationState.CONFIRMED_ABSENT):
@@ -144,16 +178,31 @@ class SevenboxSession:
                     reconcilers.get(status.operation) if reconcilers is not None
                     else registered_reconciler(status.operation)
                 )
-                if checker is not None:
+                age = _attempt_age(self.store, status, current)
+                too_recent = older_than is not None and age is not None and age < older_than
+                if checker is not None and not too_recent:
                     clock = status.attempt_clock
                     request = clock.effect_record.request.get("request") if clock else None
-                    status = reconcile_operation(
-                        self.store, status.operation_id,
-                        checker(status.operation_id, request),
-                        reconciler=checker.operation,
-                        idempotency_window=checker.idempotency_window,
-                        authoritative=checker.authoritative, now=now,
-                    )
+                    answer = checker(status.operation_id, request)
+                    fresh = operation_status(self.store, status.operation_id)
+                    if (
+                        fresh.state != OperationState.ATTEMPTED
+                        or fresh.current_attempt_id != status.current_attempt_id
+                        or (fresh.attempt_clock is None) != (clock is None)
+                    ):
+                        results.append(fresh)
+                        continue
+                    try:
+                        status = reconcile_operation(
+                            self.store, status.operation_id, answer,
+                            reconciler=checker.operation,
+                            idempotency_window=checker.idempotency_window,
+                            authoritative=checker.authoritative, now=now,
+                        )
+                    except OperationAttemptedError:
+                        # A shared store refused the record: another worker
+                        # started this attempt in the meantime.
+                        status = operation_status(self.store, status.operation_id)
             results.append(status)
         return results
 

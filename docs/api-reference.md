@@ -69,6 +69,11 @@ interface — verified against the same parametrized test suite as
 unchanged against the other. Supports use as a context manager:
 `with SqliteWarrantStore("path.db") as store: ...`.
 
+`PostgresWarrantStore` (`from sevenbox_sdk import PostgresWarrantStore`)
+keeps the same interface on PostgreSQL, for several processes or containers
+sharing one store. It runs the same conformance tests as the other two. See
+[Several workers](#several-workers).
+
 ## Constructing Warrants
 
 ```python
@@ -193,8 +198,10 @@ def issue_refund(decision, refund_request_id, order_id, amount, requested_at):
   order again after a restart still gets the same operation. Pass
   `identity_provenance=True` if the same values coming from a different
   decision should be a different operation.
-- Durable calls need a persistent store (`SqliteWarrantStore`). The
-  in-memory store is rejected with an error.
+- Durable calls need a persistent store, `SqliteWarrantStore` for one
+  process or `PostgresWarrantStore` for several (see
+  [Several workers](#several-workers)). The in-memory store is rejected
+  with an error.
 - `current_operation_id()` returns the operation's id, and only works
   inside a durable call. The id stays the same across retries and
   restarts, so use it as the target system's idempotency key.
@@ -289,6 +296,47 @@ again after a crash doesn't repeat it.
 Replaying a session returns the recorded result of each confirmed operation
 without calling anything. Replay stops with an error on an operation whose
 outcome was never confirmed, instead of inventing one.
+
+### Several workers
+
+`SqliteWarrantStore` keeps the record in a local file. In a container that
+file goes away with the container, so its replacement starts with no record
+of what was attempted. When several processes, pods or machines run durable
+calls, use `PostgresWarrantStore`, which keeps the record in a database they
+all reach. A replacement finds the attempt, refuses to repeat it, and
+`recover()` checks it with the target system.
+
+```python
+from datetime import timedelta
+from sevenbox_sdk import PostgresWarrantStore, SevenboxSession
+
+with PostgresWarrantStore("postgresql://user:password@db:5432/app") as store, \
+        SevenboxSession(store=store) as session:
+    session.recover(older_than=timedelta(minutes=10))
+    ...
+```
+
+- Install the driver with `pip install "psycopg[binary]"`, or the
+  `postgres` extra.
+- It creates two tables, `sevenbox_warrants` and `sevenbox_warrant_parents`,
+  if they don't exist. To keep them in a schema of their own, create the
+  schema and add `?options=-csearch_path%3Dsevenbox` to the connection
+  string.
+- If two workers start the same operation at the same moment, one of them
+  runs it and the other gets `OperationAttemptedError` before acting. The
+  database enforces this, so it holds across machines.
+- Pass `older_than` to `recover()`, longer than your slowest call including
+  timeouts. Without it, a worker running `recover()` while another worker's
+  call is still in flight can get `NotFound` from the target and let the
+  operation run a second time. Each attempt's age is measured by the
+  database's clock, so every worker sees the same age.
+- One store holds one connection, which threads share in turn. Give each
+  worker process its own store.
+- Each durable call and each `recover()` reads every record in the store,
+  with either store, so both slow down as the store grows. On a local
+  PostgreSQL 16, one durable call took about 18 ms with 500 records in the
+  store, 54 ms with 2,000 and 100 ms with 5,000. A durable call adds three
+  records of its own, plus whatever the agent records around it.
 
 ## Replay and reconstruction
 

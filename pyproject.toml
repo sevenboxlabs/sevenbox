@@ -60,3 +60,5 @@ letta = ["letta-client>=1.12"]
 google-adk = ["google-adk>=2.6"]
 strands = ["strands-agents>=1.51"]
 haystack = ["haystack-ai>=3.0"]
+# Not a framework: the driver PostgresWarrantStore needs (sevenbox_sdk/postgres_store.py).
+postgres = ["psycopg[binary]>=3.1"]

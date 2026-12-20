@@ -9,6 +9,11 @@ the ground truth for how many real-world actions happened, and it remembers
 each action's idempotency key (the operation_id) so the reconcilers below can
 look it up the way a real target system would.
 
+With SEVENBOX_TEST_STORE_CONNINFO set, every phase uses a PostgresWarrantStore
+on that connection instead of the SQLite file, so the record survives
+whatever happens to the workdir (case b, which copies the SQLite file, stays
+SQLite-only).
+
 Usage: python durable_crash_harness.py <case> <phase> <workdir>
 """
 import json
@@ -30,14 +35,20 @@ from warrant_core import (
     supersede,
 )
 from sevenbox_sdk import (
-    Found, NotFound, SevenboxSession, current_operation_id, derive, irreversible,
-    reconciler, tool,
+    Found, NotFound, PostgresWarrantStore, SevenboxSession, current_operation_id, derive,
+    irreversible, reconciler, tool,
 )
 from sevenbox_sdk.traced import Traced
 
 CASE, PHASE, WORKDIR = sys.argv[1], sys.argv[2], sys.argv[3]
 DB = os.path.join(WORKDIR, "store.db")
 LEDGER = os.path.join(WORKDIR, "external_ledger.jsonl")
+CONNINFO = os.environ.get("SEVENBOX_TEST_STORE_CONNINFO")
+BaseStore = PostgresWarrantStore if CONNINFO else SqliteWarrantStore
+
+
+def open_store(path):
+    return PostgresWarrantStore(CONNINFO) if CONNINFO else SqliteWarrantStore(path)
 
 
 def ledger_append(entry):
@@ -52,12 +63,12 @@ def ledger_read():
         return [json.loads(line) for line in f if line.strip()]
 
 
-class CrashingStore(SqliteWarrantStore):
+class CrashingStore(BaseStore):
     """Dies the moment it's asked to persist a record whose source_name is
     `crash_on` -- everything added before that is already committed."""
 
     def __init__(self, path, crash_on):
-        super().__init__(path)
+        super().__init__(CONNINFO or path)
         self.crash_on = crash_on
 
     def add(self, warrant):
@@ -196,7 +207,7 @@ def compensate_refund(session):
 # its record and the discharge are saved. ---
 
 if CASE == "a" and PHASE == "setup":
-    store = SqliteWarrantStore(DB)
+    store = open_store(DB)
     with SevenboxSession(store=store) as session:
         run_flow(session)
     correct_eligibility(store)
@@ -210,7 +221,7 @@ elif CASE == "a" and PHASE == "crash":
     print("UNREACHABLE")
 
 elif CASE == "a" and PHASE == "restart":
-    store = SqliteWarrantStore(DB)
+    store = open_store(DB)
     report("a/restart", store)
     with SevenboxSession(store=store) as session:
         # The obvious recovery -- compensate again -- is refused, not repeated.
@@ -235,7 +246,7 @@ elif CASE == "b" and PHASE == "crash":
     print("UNREACHABLE")
 
 elif CASE == "b" and PHASE == "restart":
-    store = SqliteWarrantStore(DB)
+    store = open_store(DB)
     report("b/restart", store)
 
     copy_path = os.path.join(WORKDIR, "store_copy.db")
@@ -267,13 +278,13 @@ elif CASE in ("c1", "c2") and PHASE == "crash":
         store = CrashingStore(DB, crash_on="attempt:issue_refund")
     else:
         os.environ["CRASH_BEFORE_EXTERNAL_CALL"] = "1"
-        store = SqliteWarrantStore(DB)
+        store = open_store(DB)
     with SevenboxSession(store=store) as session:
         run_flow(session)
     print("UNREACHABLE")
 
 elif CASE in ("c1", "c2") and PHASE == "restart":
-    store = SqliteWarrantStore(DB)
+    store = open_store(DB)
     (status,) = find_operations(store)
     report(
         f"{CASE}/restart", store,
@@ -299,13 +310,13 @@ elif CASE in ("d1", "d2") and PHASE == "crash":
         store = CrashingStore(DB, crash_on="refund_order")
     else:
         os.environ["CRASH_BEFORE_EXTERNAL_CALL"] = "1"
-        store = SqliteWarrantStore(DB)
+        store = open_store(DB)
     with SevenboxSession(store=store) as session:
         run_traced_flow(session)
     print("UNREACHABLE")
 
 elif CASE in ("d1", "d2") and PHASE == "restart":
-    store = SqliteWarrantStore(DB)
+    store = open_store(DB)
     report(f"{CASE}/restart", store)
     with SevenboxSession(store=store) as session:
         refusal = refused(lambda: run_traced_flow(session))   # re-reads the order

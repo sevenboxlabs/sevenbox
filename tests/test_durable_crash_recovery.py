@@ -14,8 +14,23 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 HARNESS = os.path.join(os.path.dirname(__file__), "fixtures", "durable_crash_harness.py")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+@pytest.fixture(autouse=True, params=["sqlite", "postgres"])
+def store_backend(request, monkeypatch):
+    """Every case runs with SqliteWarrantStore and with PostgresWarrantStore
+    (the harness reads SEVENBOX_TEST_STORE_CONNINFO). Case b forks a run by
+    copying the SQLite file, so it's SQLite only."""
+    if request.param == "postgres":
+        if request.function.__name__ == "test_irreversible_action_lands_but_record_lost_is_not_repeated":
+            pytest.skip("case b copies the SQLite file")
+        monkeypatch.setenv("SEVENBOX_TEST_STORE_CONNINFO", request.getfixturevalue("pg_conninfo"))
+    else:
+        monkeypatch.delenv("SEVENBOX_TEST_STORE_CONNINFO", raising=False)
 
 
 def phase(case, name, workdir):

@@ -145,9 +145,11 @@ are opt in, and calls without `durable=True` behave exactly as before.
   operation, so the second one never performs the action again. For
   example, two $50 refunds to order 4471 with `refund_request_id` RR-101 and
   RR-102 are two operations, and both go out.
-- **Store.** Durable calls need a persistent store (`SqliteWarrantStore`),
-  because the record of an attempt has to survive a crash. The in-memory
-  store is rejected.
+- **Store.** Durable calls need a persistent store, because the record of
+  an attempt has to survive a crash. Use `SqliteWarrantStore` for one
+  process, and `PostgresWarrantStore` when several processes or containers
+  share the work, so a replacement container still finds the record. The
+  in-memory store is rejected.
 - **Idempotency key.** Inside the call, `current_operation_id()` returns an
   id that stays the same across retries and restarts. Send it to the
   target system as its idempotency key.
