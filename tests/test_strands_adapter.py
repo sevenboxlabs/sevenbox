@@ -242,6 +242,7 @@ def test_sequential_calls_still_chain_correctly_when_not_parallel():
 def test_tool_bodies_run_on_real_worker_threads_but_hook_callbacks_run_on_the_main_thread():
     executor_threads = []
     callback_threads = []
+    spans = []
 
     @tool
     def slow_lookup_order(order_id: str) -> str:
@@ -251,7 +252,9 @@ def test_tool_bodies_run_on_real_worker_threads_but_hook_callbacks_run_on_the_ma
             order_id: the order id
         """
         executor_threads.append(threading.current_thread().ident)
+        start = time.perf_counter()
         time.sleep(0.3)
+        spans.append((start, time.perf_counter()))
         return f"status for {order_id}: shipped"
 
     @tool
@@ -262,7 +265,9 @@ def test_tool_bodies_run_on_real_worker_threads_but_hook_callbacks_run_on_the_ma
             applicant_id: the applicant id
         """
         executor_threads.append(threading.current_thread().ident)
+        start = time.perf_counter()
         time.sleep(0.3)
+        spans.append((start, time.perf_counter()))
         return f"watchlist result for {applicant_id}: clear"
 
     def script(turn):
@@ -285,25 +290,22 @@ def test_tool_bodies_run_on_real_worker_threads_but_hook_callbacks_run_on_the_ma
             script, [slow_lookup_order, slow_check_watchlist],
             hooks=[krun.observer, track_and_observe],
         )
-        t0 = time.time()
         _run_agent(agent, "go")
-        elapsed = time.time() - t0
 
     assert len(set(executor_threads)) == 2, (
         f"expected the two tool bodies to run on two DIFFERENT real worker "
         f"threads, got {executor_threads}"
     )
     assert main_thread not in executor_threads, "tool bodies must not run on the calling thread"
-    # Two 0.3s sleeps: ~0.3s if genuinely parallel, ~0.6s if sequential --
-    # a wide, deliberately generous margin (not the original 0.2s/0.02s
-    # pair, whose 0.02s gap was too narrow to survive real scheduling
-    # jitter under a full-suite run: found flaky exactly that way, fixed
-    # by widening the gap between the two hypotheses instead of just
-    # loosening the threshold).
-    assert elapsed < 0.5, (
-        f"expected roughly max()-timing (~0.3s, genuine parallel dispatch, "
-        f"the Strands default with no opt-in config needed) well under the "
-        f"sequential sum (~0.6s), got {elapsed}s"
+    # Parallel means the two bodies were running at the same moment: the
+    # later start comes before the earlier end. This used to compare the
+    # run's total time with a threshold (0.5s for two 0.3s sleeps), which
+    # still failed now and then under a loaded full-suite run on Windows;
+    # an overlap doesn't depend on how fast the machine is.
+    (first_start, first_end), (second_start, second_end) = sorted(spans)
+    assert second_start < first_end, (
+        f"expected the two tool bodies to overlap in time (genuine parallel "
+        f"dispatch, the Strands default with no opt-in config needed), got {sorted(spans)}"
     )
     assert len(set(callback_threads)) == 1, (
         f"expected every hook callback to run on a single thread, got: {set(callback_threads)}"
