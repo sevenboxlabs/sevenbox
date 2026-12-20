@@ -47,7 +47,7 @@ from warrant_core import (
 )
 from warrant_runtime import ReplayEffectExecutor
 
-from .durable import Reconciler, registered_reconciler
+from .durable import Reconciler, RecoverError, registered_reconciler
 from .traced import Traced
 
 _current_session: ContextVar[Optional["SevenboxSession"]] = ContextVar("sevenbox_session", default=None)
@@ -150,9 +150,16 @@ class SevenboxSession:
 
         Returns the status of every operation that wasn't confirmed before the
         call, after reconciling. An operation with no reconciler is left
-        attempted. A reconciler that raises leaves its operation attempted and
-        propagates the exception: that's a failure to reach the target, not
-        an answer, so recover() can simply run again later.
+        attempted.
+
+        A reconciler that raises couldn't reach the target, which is not an
+        answer: its operation is left attempted with nothing recorded, and
+        the pass goes on to the next one. Once the pass is done, if any
+        reconciler raised, recover() raises RecoverError listing those
+        operations (`.failed`, operation_id -> exception), with the statuses
+        it would have returned in `.results`. Run recover() again later for
+        them. In sevenbox 0.2.1 and earlier the first such exception stopped
+        the pass and propagated as it was.
 
         `older_than` leaves alone every attempt younger than that, returned
         still attempted. Use it whenever several workers share a store
@@ -170,6 +177,8 @@ class SevenboxSession:
         returned as it now stands."""
         current = now or datetime.now(timezone.utc)
         results: List[OperationStatus] = []
+        failed: Dict[str, Exception] = {}
+        names: Dict[str, str] = {}
         for status in find_operations(self.store):
             if status.state in (OperationState.CONFIRMED, OperationState.CONFIRMED_ABSENT):
                 continue
@@ -183,7 +192,13 @@ class SevenboxSession:
                 if checker is not None and not too_recent:
                     clock = status.attempt_clock
                     request = clock.effect_record.request.get("request") if clock else None
-                    answer = checker(status.operation_id, request)
+                    try:
+                        answer = checker(status.operation_id, request)
+                    except Exception as exc:  # reported once the pass is done
+                        failed[status.operation_id] = exc
+                        names[status.operation_id] = status.operation
+                        results.append(status)
+                        continue
                     fresh = operation_status(self.store, status.operation_id)
                     if (
                         fresh.state != OperationState.ATTEMPTED
@@ -204,6 +219,8 @@ class SevenboxSession:
                         # started this attempt in the meantime.
                         status = operation_status(self.store, status.operation_id)
             results.append(status)
+        if failed:
+            raise RecoverError(failed, results, names) from next(iter(failed.values()))
         return results
 
     def resolve_operation(

@@ -33,8 +33,8 @@ from warrant_core import (
     supersede,
 )
 from sevenbox_sdk import (
-    Found, NotFound, PostgresWarrantStore, ResolutionOutcome, SevenboxSession, Unknown,
-    current_operation_id, derive, irreversible, reconciler, tool,
+    Found, NotFound, PostgresWarrantStore, RecoverError, ResolutionOutcome, SevenboxSession,
+    Unknown, current_operation_id, derive, irreversible, reconciler, tool,
 )
 from sevenbox_sdk import durable as sdk_durable
 from sevenbox_sdk.durable import Reconciler
@@ -588,9 +588,47 @@ def test_recover_without_a_reconciler_or_with_one_that_raises_leaves_it_attempte
     with SevenboxSession(store=store) as session:
         (status,) = session.recover({})
         assert status.state == OperationState.ATTEMPTED
-        with pytest.raises(ConnectionError):
+        with pytest.raises(RecoverError) as raised:
             session.recover({REFUND: Reconciler(REFUND, unreachable, timedelta(hours=24), False)})
+    (status,) = raised.value.results
+    assert status.state == OperationState.ATTEMPTED
+    assert isinstance(raised.value.__cause__, ConnectionError)
     assert operations(store) == [("issue_refund", OperationState.ATTEMPTED)]
+
+
+def test_recover_keeps_going_past_a_reconciler_that_raises(store):
+    """One reconciler that can't reach its target doesn't stop the pass: the
+    operations after it are still reconciled, and the error that comes at
+    the end says which ones couldn't be checked."""
+    calls = []
+    issue_refund = make_refund(calls, fail=True)
+    with SevenboxSession(store=store) as session:
+        for order_id in ("4471", "9000"):
+            with pytest.raises(ConnectionError):
+                issue_refund(start(session, order_id), order_id, 50)
+    unreachable, reachable = calls
+
+    def check(operation_id, request):
+        if request["args"][1] == "4471":
+            raise ConnectionError("payments API unreachable")
+        return NotFound()
+
+    with SevenboxSession(store=store) as session:
+        with pytest.raises(RecoverError) as raised:
+            session.recover({REFUND: Reconciler(REFUND, check, timedelta(hours=24), False)})
+    error = raised.value
+    assert list(error.failed) == [unreachable]
+    assert isinstance(error.failed[unreachable], ConnectionError)
+    assert error.__cause__ is error.failed[unreachable]
+    assert [(s.operation_id, s.state) for s in error.results] == [
+        (unreachable, OperationState.ATTEMPTED),
+        (reachable, OperationState.CONFIRMED_ABSENT),
+    ]
+    assert f"issue_refund {unreachable[:12]}: ConnectionError" in str(error)
+    assert operations(store) == [
+        ("issue_refund", OperationState.ATTEMPTED),
+        ("issue_refund", OperationState.CONFIRMED_ABSENT),
+    ]
 
 
 def test_reconciler_receives_the_recorded_request(store):

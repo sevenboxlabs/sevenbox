@@ -156,7 +156,10 @@ are opt in, and calls without `durable=True` behave exactly as before.
 - **After a restart.** Call `session.recover()`. It asks each reconciler
   whether the operations that were in flight actually happened, and
   records the answer. Idempotency keys expire (Stripe keeps them for 24
-  hours), so set `idempotency_window` to match your target system.
+  hours), so set `idempotency_window` to match your target system. If a
+  reconciler can't reach its target, the others still run, and
+  `recover()` then raises `RecoverError` naming the operations to check
+  again later.
 - **Compensation.** `session.compensate(obligation, action, reason=...)`
   runs a durable compensating action and resolves the obligation. It's
   safe to call again after a crash.
@@ -168,11 +171,11 @@ means, and what to do in each case.
 
 ## Validation
 
-**417 public tests.** They cover the SDK, all 14 adapters and the
+**419 public tests.** They cover the SDK, all 14 adapters and the
 Postgres store, and run against the real installed framework packages,
 with no network and no API keys. Agent Framework's 12 run in an
 environment of their own, because pip cannot resolve it alongside the
-other frameworks; the other 405 run together. The Postgres tests start a
+other frameworks; the other 407 run together. The Postgres tests start a
 local PostgreSQL through `pgserver` (or use `SEVENBOX_TEST_POSTGRES_URL`),
 and the LangGraph crash tests need `langgraph-checkpoint-sqlite`; without
 them those tests are skipped. The engine has its own suite of 468 tests

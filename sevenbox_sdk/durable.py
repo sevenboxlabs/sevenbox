@@ -116,3 +116,29 @@ def reconciler(
 
 def registered_reconciler(operation: str) -> Optional[Reconciler]:
     return _RECONCILERS.get(operation)
+
+
+class RecoverError(Exception):
+    """Raised by recover() after the whole pass, when at least one reconciler
+    raised. Those operations were left attempted, nothing recorded for them,
+    and every other operation was still reconciled.
+
+    `failed` maps operation_id to the exception its reconciler raised.
+    `results` is what recover() would have returned: the status of every
+    operation that wasn't confirmed before the call, the failed ones still
+    attempted. The first exception is also chained as __cause__."""
+
+    def __init__(self, failed: Dict[str, Exception], results: list, operations: Dict[str, str]) -> None:
+        self.failed = dict(failed)
+        self.results = list(results)
+        lines = [
+            f"  {operations.get(op_id, '?')} {op_id[:12]}: {type(exc).__name__}: {exc}"
+            for op_id, exc in self.failed.items()
+        ]
+        super().__init__(
+            f"recover() couldn't check {len(self.failed)} operation(s): their reconciler "
+            f"raised. They're still attempted and nothing was recorded for them; the rest "
+            f"of the pass went ahead. Run recover() again once the target system can be "
+            f"reached.\n"
+            + "\n".join(lines)
+        )

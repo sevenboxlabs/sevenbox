@@ -248,9 +248,26 @@ three answers.
   it, and the operation becomes `unresolved`.
 
 If the target system can't be reached at all, raise an exception instead.
-Nothing is recorded, the operation stays `attempted`, and you can run
-`session.recover()` again later. An operation with no reconciler also stays
-`attempted`.
+Nothing is recorded, the operation stays `attempted`, and `session.recover()`
+moves on to the next operation. When the pass is done it raises
+`RecoverError`, whose `failed` maps each operation id it couldn't check to the
+exception its reconciler raised, and whose `results` holds the statuses
+`recover()` would have returned. Run `session.recover()` again later for
+those. An operation with no reconciler also stays `attempted`.
+
+```python
+from sevenbox_sdk import RecoverError
+
+try:
+    statuses = session.recover()
+except RecoverError as error:
+    statuses = error.results
+    for operation_id, exc in error.failed.items():
+        log.warning("couldn't check %s: %s", operation_id, exc)
+```
+
+In sevenbox 0.2.1 and earlier, the first reconciler that raised stopped the
+pass and its exception came out of `recover()` unchanged.
 
 Idempotency keys don't last forever. Stripe, for example, keeps them for 24
 hours. Set `idempotency_window` to how long your target system remembers a
