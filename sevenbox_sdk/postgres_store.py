@@ -36,7 +36,10 @@ test that fails without the handling.
         - at most one Retry per attempt
      The worker that loses gets OperationAttemptedError from add(), before
      its call is made: the same error a call gets when an earlier attempt's
-     outcome is unknown.
+     outcome is unknown. The clock claim needs warrant-core 0.2.1, which
+     makes every clock distinct. With 0.2.0, two workers whose clocks read
+     the same instant wrote the identical clock, add() took the second as
+     the idempotent re-add of the first, and both made the call.
 
   2. recover() on one worker while another worker's call is in flight. The
      target says NotFound because the call hasn't landed yet, and the

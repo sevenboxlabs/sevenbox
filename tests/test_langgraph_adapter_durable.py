@@ -325,6 +325,53 @@ def test_identity_can_be_a_function_of_the_state(db):
     assert len(payments.sent) == 1
 
 
+def test_a_durable_node_in_a_parallel_branch(db):
+    """LangGraph runs parallel branches on worker threads. With warrant-core
+    0.2.0 a SqliteWarrantStore created on the main thread raised
+    sqlite3.ProgrammingError there; 0.2.1 makes the store usable from them."""
+    import operator
+    import threading
+    from typing import Annotated
+
+    class State(TypedDict, total=False):
+        refund_request_id: str
+        order_id: str
+        amount: int
+        refund: dict
+        log: Annotated[list, operator.add]
+
+    payments = Payments()
+    main = threading.get_ident()
+    ran_on = []
+
+    def refund(state):
+        ran_on.append(threading.get_ident())
+        payments.sent.append({"order_id": state["order_id"], "key": current_operation_id()})
+        return {"refund": {"refunded": state["order_id"]}}
+
+    def notify_crm(state):
+        return {"log": ["crm notified"]}
+
+    g = StateGraph(State)
+    g.add_node("refund", sevenbox_node(
+        refund, name="refund", reversibility=ReversibilityClass.IRREVERSIBLE,
+        durable=True, identity=IDENTITY))
+    g.add_node("notify_crm", sevenbox_node(notify_crm, source_kind=SourceKind.DERIVED))
+    g.add_edge(START, "refund")
+    g.add_edge(START, "notify_crm")
+    g.add_edge("refund", END)
+    g.add_edge("notify_crm", END)
+    app = g.compile()
+
+    first = run(db, app, REQUEST)
+    second = run(db, app, REQUEST)   # a duplicate trigger, answered from the record
+    assert first["refund"] == second["refund"] == {"refunded": "4471"}
+    assert first["log"] == ["crm notified"]
+    assert len(payments.sent) == 1
+    assert ran_on and ran_on[0] != main   # it really ran on a worker thread
+    assert states(db) == [("refund", OperationState.CONFIRMED)]
+
+
 def test_replay_never_runs_a_durable_node(db):
     payments = Payments()
     app, _ = build_graph(payments)

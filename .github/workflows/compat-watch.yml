@@ -52,7 +52,7 @@ jobs:
             tests: tests/test_openhands_adapter.py
           - extra: llamaindex
             package: llama-index-core
-            tests: tests/test_llamaindex_adapter.py
+            tests: tests/test_llamaindex_adapter.py tests/test_llamaindex_durable.py
           - extra: smolagents
             package: smolagents
             tests: tests/test_smolagents_adapter.py

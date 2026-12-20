@@ -138,6 +138,10 @@ the start without one.
 - A durable node needs a persistent store. The in-memory store is rejected
   with an error. `krun.session.operations()` lists every durable operation
   in the store with its state.
+- LangGraph runs parallel branches on worker threads. With
+  `SqliteWarrantStore` that needs warrant-core 0.2.1 or later; 0.2.0 raised
+  `sqlite3.ProgrammingError` from any node in a parallel branch, durable or
+  not.
 
 Tested in
 [`tests/test_langgraph_adapter_durable.py`](../../tests/test_langgraph_adapter_durable.py),

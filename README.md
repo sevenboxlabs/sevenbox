@@ -27,16 +27,16 @@ every run your agent makes, with the causal graph above.
 Neither package is on PyPI yet. Both come from this repo.
 
 **1. Install the compiled `warrant-core` engine.** Go to this repo's
-[Releases page](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.0)
+[Releases page](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.1)
 and download the wheel matching your OS and Python version (3.10-3.13),
 then:
 
 ```bash
-pip install warrant_core-0.2.0-<your-platform-and-python-tag>.whl
+pip install warrant_core-0.2.1-<your-platform-and-python-tag>.whl
 ```
 
 Wheels are built for macOS (arm64), Linux (manylinux x86_64), and Windows
-(AMD64) — e.g. `warrant_core-0.2.0-cp312-cp312-macosx_11_0_arm64.whl` for
+(AMD64) — e.g. `warrant_core-0.2.1-cp312-cp312-macosx_11_0_arm64.whl` for
 macOS on Python 3.12, or `...-manylinux_2_17_x86_64.manylinux2014_x86_64.whl`
 for Linux, or `...-win_amd64.whl` for Windows.
 
@@ -52,7 +52,7 @@ Or, if you've already cloned it:
 pip install .
 ```
 
-pip resolves `sevenbox`'s `warrant-core>=0.2.0,<0.3` requirement against the
+pip resolves `sevenbox`'s `warrant-core>=0.2.1,<0.3` requirement against the
 wheel you installed in step 1 and won't try to reach PyPI for it.
 
 The first time you `import warrant_core`, you'll be shown its evaluation
@@ -168,11 +168,15 @@ means, and what to do in each case.
 
 ## Validation
 
-**285 public tests, 462 in the full suite including the engine.** The
-public tests cover the SDK and all 14 adapters and run against the real
-installed framework packages, with no network and no API keys. Agent
-Framework's 12 run in an environment of their own, because pip cannot
-resolve it alongside the other frameworks; the other 273 run together.
+**417 public tests.** They cover the SDK, all 14 adapters and the
+Postgres store, and run against the real installed framework packages,
+with no network and no API keys. Agent Framework's 12 run in an
+environment of their own, because pip cannot resolve it alongside the
+other frameworks; the other 405 run together. The Postgres tests start a
+local PostgreSQL through `pgserver` (or use `SEVENBOX_TEST_POSTGRES_URL`),
+and the LangGraph crash tests need `langgraph-checkpoint-sqlite`; without
+them those tests are skipped. The engine has its own suite of 468 tests
+in its private repo.
 
 ## See it running
 
