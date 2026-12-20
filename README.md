@@ -168,11 +168,15 @@ means, and what to do in each case.
 
 ## Validation
 
-**285 public tests, 462 in the full suite including the engine.** The
-public tests cover the SDK and all 14 adapters and run against the real
-installed framework packages, with no network and no API keys. Agent
-Framework's 12 run in an environment of their own, because pip cannot
-resolve it alongside the other frameworks; the other 273 run together.
+**412 public tests.** They cover the SDK, all 14 adapters and the
+Postgres store, and run against the real installed framework packages,
+with no network and no API keys. Agent Framework's 12 run in an
+environment of their own, because pip cannot resolve it alongside the
+other frameworks; the other 400 run together. The Postgres tests start a
+local PostgreSQL through `pgserver` (or use `SEVENBOX_TEST_POSTGRES_URL`),
+and the LangGraph crash tests need `langgraph-checkpoint-sqlite`; without
+them those tests are skipped. The engine has its own suite of 462 tests
+in its private repo.
 
 ## See it running
 
