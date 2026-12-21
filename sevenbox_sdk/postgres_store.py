@@ -77,10 +77,13 @@ public schema, set it in the connection string, for example
 exist). Content is stored as the same JSON text SqliteWarrantStore stores,
 not JSONB, so what comes back is byte for byte what went in.
 
-Known limit. The engine's find_intent() and find_operations() read
-store.all(), so every durable call and every recover() reads the whole table.
-That's the same as with SqliteWarrantStore, but here each read crosses the
-network.
+Known limit. A durable call doesn't read the whole table. A new operation's
+Intent is found through the intent claim's index, and from warrant-core 0.2.4
+a call for an operation that already happened reads only that operation's
+records (durable_operation_records), about 3 ms on a local PostgreSQL 16 with
+100,000 records or with a million. Listing operations (session.operations())
+and session.recover() still read every row, about 3 to 4 s at 100,000
+records on that same machine, and here each read crosses the network.
 """
 from __future__ import annotations
 
@@ -347,6 +350,48 @@ class PostgresWarrantStore:
                 (f"intent:{operation_id}",),
             )
         return None if row is None else _row_to_warrant(row)
+
+    def durable_operation_records(self, operation_id: str) -> List[Warrant]:
+        """Every record the state of `operation_id` is derived from, in
+        insertion order, in one statement. warrant-core 0.2.4 and later read
+        this instead of the whole store when they derive one operation's
+        state: calling an operation again, operation_status(), reconciling
+        it. Empty when there's no such operation.
+
+        It starts from the intent claim and follows sevenbox_warrant_parents
+        and supersedes_id: each Retry reached from the Intent, the children
+        of all of those, and whatever supersedes any of those, transitively.
+        strpos() only narrows which children count as Retries; one let
+        through by mistake adds records the derivation never asks about, and
+        never hides one it does."""
+        with self._lock:
+            rows = self._conn.execute(
+                f"""
+                WITH RECURSIVE
+                  attempts(id) AS (
+                    SELECT id FROM {_WARRANTS} WHERE durable_claim = %s
+                    UNION
+                    SELECT p.child_id FROM {_PARENTS} p
+                      JOIN attempts a ON p.parent_id = a.id
+                      JOIN {_WARRANTS} w ON w.id = p.child_id
+                     WHERE strpos(w.content, %s) > 0
+                  ),
+                  records(id) AS (
+                    SELECT id FROM attempts
+                    UNION
+                    SELECT p.child_id FROM {_PARENTS} p JOIN attempts a ON p.parent_id = a.id
+                  ),
+                  closed(id) AS (
+                    SELECT id FROM records
+                    UNION
+                    SELECT w.id FROM {_WARRANTS} w JOIN closed c ON w.supersedes_id = c.id
+                  )
+                SELECT {_COLUMNS} FROM {_WARRANTS}
+                 WHERE id IN (SELECT id FROM closed) ORDER BY insertion_order ASC
+                """,
+                (f"intent:{operation_id}", f'"{RETRY_KEY}"'),
+            ).fetchall()
+        return [_row_to_warrant(r) for r in rows]
 
     def ancestors(self, warrant_id: str) -> Set[str]:
         with self._lock:

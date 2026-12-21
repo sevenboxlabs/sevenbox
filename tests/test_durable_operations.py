@@ -29,6 +29,7 @@ from warrant_core import (
     find_operations,
     find_transitive_obligations,
     find_unknown_outcome_obligations,
+    operation_status,
     record_outcome,
     supersede,
 )
@@ -60,7 +61,29 @@ def store(request, tmp_path):
     else:
         s = SqliteWarrantStore(str(tmp_path / "store.db"))
     yield s
+    _assert_reads_agree_with_the_whole_store(s)
     s.close()
+
+
+def _fields(status):
+    return (status.operation_id, status.operation, status.state, status.intent.id,
+            status.reversibility, [a.id for a in status.attempts], status.current_attempt_id,
+            status.attempt_clock and status.attempt_clock.id, status.started_at,
+            status.outcome and status.outcome.id, status.unresolved and status.unresolved.id,
+            status.absence and status.absence.id, status.evidence_ids, status.reason)
+
+
+def _assert_reads_agree_with_the_whole_store(store):
+    """Since warrant-core 0.2.4 both stores read only an operation's records
+    (durable_operation_records) to derive its state. At the end of every
+    test that uses `store`, that has to give the same state for every
+    operation as reading the whole store."""
+    from warrant_core import durable as engine_durable
+    whole = engine_durable._Snapshot(store.all())
+    expected = engine_durable._operations(whole)
+    assert [_fields(o) for o in find_operations(store)] == [_fields(o) for o in expected]
+    for status in expected:
+        assert _fields(operation_status(store, status.operation_id)) == _fields(status)
 
 
 def make_refund(calls, *, identity=("order_id", "amount"), fail=False, returns=True):
@@ -611,10 +634,13 @@ class _CountingStore:
         return getattr(self._inner, name)
 
 
-def test_a_first_durable_call_does_not_read_the_whole_store(store):
+def test_a_durable_call_does_not_read_the_whole_store(store):
     """Both persistent stores find an operation's Intent without reading every
     record (find_durable_intent), so a first call costs the same however big
-    the store is. A call for an existing operation reads it once."""
+    the store is. Since warrant-core 0.2.4 a call for an operation that
+    already happened reads only that operation's records
+    (durable_operation_records). Listing and recovering operations still
+    read the whole store, once each."""
     calls = []
     counted = _CountingStore(store)
     with SevenboxSession(store=counted) as session:
@@ -622,8 +648,16 @@ def test_a_first_durable_call_does_not_read_the_whole_store(store):
         make_refund(calls)(decision, "4471", 50)
         assert counted.all_calls == 0
         make_refund(calls)(decision, "4471", 50)
+        assert counted.all_calls == 0
+        assert [o.state.value for o in session.operations()] == ["confirmed"]
         assert counted.all_calls == 1
+        assert session.recover() == []
+        assert counted.all_calls == 2
     assert len(calls) == 1
+    (op,) = find_operations(store)
+    records = store.durable_operation_records(op.operation_id)
+    assert {w.id for w in records} < {w.id for w in store.all()}
+    assert store.durable_operation_records("not-an-operation") == []
 
 
 def test_find_durable_intent_agrees_with_reading_every_record(store):

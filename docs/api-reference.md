@@ -374,11 +374,16 @@ with PostgresWarrantStore("postgresql://user:password@db:5432/app") as store, \
   database's clock, so every worker sees the same age.
 - One store holds one connection, which threads share in turn. Give each
   worker process its own store.
-- Each durable call and each `recover()` reads every record in the store,
-  with either store, so both slow down as the store grows. On a local
-  PostgreSQL 16, one durable call took about 18 ms with 500 records in the
-  store, 54 ms with 2,000 and 100 ms with 5,000. A durable call adds three
-  records of its own, plus whatever the agent records around it.
+- A durable call doesn't read the whole store, with either store. A new
+  operation finds its Intent through an index, and from warrant-core 0.2.4 a
+  call for an operation that already happened reads only that operation's
+  records. On one laptop, with stores from a simulated refund agent and a
+  local PostgreSQL 16, that call took about 3 ms on Postgres and 1 to 2 ms
+  on SQLite, with 100,000 records and with a million, where 0.2.3 took about
+  3 s at 100,000. `session.operations()` and `recover()` still read every
+  record, about 3 to 4 s at 100,000, so they slow down as the store grows.
+  A durable call adds three records of its own, plus whatever the agent
+  records around it.
 
 ## Replay and reconstruction
 
