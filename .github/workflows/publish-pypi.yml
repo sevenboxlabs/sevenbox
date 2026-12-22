@@ -35,7 +35,7 @@ jobs:
         if: inputs.package == 'sevenbox'
         run: |
           # Relative links and images in the README only work on GitHub.
-          perl -pi -e 's{(!\[[^\]]*\]\()(?!https?://)}{$1https://raw.githubusercontent.com/sevenboxlabs/sevenbox/main/}g; s{(?<!!)(\[[^\]]*\]\()(?!https?://|\#|mailto:)}{$1https://github.com/sevenboxlabs/sevenbox/blob/main/}g' README.md
+          perl -pi -e 's{(!\[[^\]]*\]\()(?!https?://)}{$1https://raw.githubusercontent.com/sevenboxlabs/sevenbox/main/}g; s{(<img[^>]*\ssrc=")(?!https?://)}{$1https://raw.githubusercontent.com/sevenboxlabs/sevenbox/main/}g; s{(?<!!)(\[[^\]]*\]\()(?!https?://|\#|mailto:)}{$1https://github.com/sevenboxlabs/sevenbox/blob/main/}g' README.md
           python -m build --outdir dist .
       - run: twine check --strict dist/*
       - uses: actions/upload-artifact@v4
