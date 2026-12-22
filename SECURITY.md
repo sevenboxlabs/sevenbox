@@ -34,4 +34,5 @@ Fixes go into the latest release. Older versions don't get patches.
 ## The Operations Center
 
 `sevenbox ops` has no login. It listens on 127.0.0.1, so only your machine
-can reach it. Don't put it behind a proxy or on a shared network.
+can reach it, and it refuses requests made by other web pages open in your
+browser. Don't put it behind a proxy or on a shared network.
