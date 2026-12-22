@@ -13,9 +13,10 @@ needs fixing — not by searching logs, by walking the causal chain.
 
 This repo is the open-core layer: the SDK, 14 framework adapters, the
 local Operations Center UI, and examples. It depends on `warrant-core`,
-a separate, compiled engine package — not on PyPI, distributed as a
-GitHub Release of this repo (see [Install](#install) and
-[License](#license)).
+a separate, compiled engine package that comes from this repo's GitHub
+releases (see [Install](#install) and [License](#license)). The
+`warrant-core` on PyPI is not the engine. It is a small package that only
+checks the record ids of a store.
 
 ![Execution Graph: the Operations Center view of one run's decisions, shown as a causal graph connecting an axiom, an oracle inference, tool calls, derived claims and a human-reviewed step.](docs/images/execution-graph.png)
 
