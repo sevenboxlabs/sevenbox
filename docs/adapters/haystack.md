@@ -5,7 +5,7 @@ pip install "sevenbox[haystack] @ git+https://github.com/sevenboxlabs/sevenbox.g
 ```
 
 Install the compiled `warrant-core` wheel for your platform first, as in the
-[README](../../README.md#install). Neither package is on PyPI yet.
+[README](../../README.md#install).
 
 Wrap the run in `sevenbox_haystack_run()`, pass
 `hooks=krun.observer.hooks` when constructing the `Agent`. Structurally

@@ -5,7 +5,7 @@ pip install "sevenbox[deep-agents] @ git+https://github.com/sevenboxlabs/sevenbo
 ```
 
 Install the compiled `warrant-core` wheel for your platform first, as in the
-[README](../../README.md#install). Neither package is on PyPI yet.
+[README](../../README.md#install).
 
 One middleware installs into `create_deep_agent(middleware=[...])` and
 instruments **every** tool the agent has automatically — the built-in

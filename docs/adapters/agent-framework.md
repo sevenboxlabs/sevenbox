@@ -5,7 +5,7 @@ pip install "sevenbox[agent-framework] @ git+https://github.com/sevenboxlabs/sev
 ```
 
 Install the compiled `warrant-core` wheel for your platform first, as in the
-[README](../../README.md#install). Neither package is on PyPI yet.
+[README](../../README.md#install).
 
 > Installs cleanly on its own, but conflicts (`resolution-too-deep`)
 > with this project's other 12 framework extras if installed into the
