@@ -53,7 +53,13 @@ refund node killed right after paying, resumed with `invoke(None, config)`,
 pays twice.
 
 `durable=True` makes that node record each attempt before it runs, the
-same way `@tool(durable=True)` does in the SDK:
+same way `@tool(durable=True)` does in the SDK. In the snippet, `payments`
+stands for your payment provider's client.
+[`examples/durable_payment_langgraph.py`](../../examples/durable_payment_langgraph.py)
+is the same graph as a script you can run, with a fake client that writes
+every payment to a file, a process killed right after paying, and the
+count at the end, two payments with an ordinary node and one with
+`durable=True`.
 
 ```python
 from datetime import timedelta
@@ -149,6 +155,8 @@ including a real process killed right after paying and resumed from
 `SqliteSaver` in a new process: one payment with `durable=True`, two
 without it.
 
-Full example with replay and compensation:
+Runnable durable example:
+[`examples/durable_payment_langgraph.py`](../../examples/durable_payment_langgraph.py).
+Full example with replay and compensation, without a durable node:
 [`examples/refund_scenario_langgraph.py`](../../examples/refund_scenario_langgraph.py).
 Branching/fan-out: [`examples/loan_review_scenario_langgraph_branching.py`](../../examples/loan_review_scenario_langgraph_branching.py).
