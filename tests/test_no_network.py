@@ -124,14 +124,22 @@ def test_sevenbox_sends_nothing_over_the_network():
 FRAMEWORKS = ("agents", "crewai", "langgraph", "pydantic_ai")
 
 
+def _installed(name):
+    # find_spec raises, instead of returning None, when a parent is missing.
+    try:
+        return importlib.util.find_spec(name) is not None
+    except ModuleNotFoundError:
+        return False
+
+
 @pytest.mark.parametrize("path", sorted(glob.glob(os.path.join(REPO, "examples", "*.py"))), ids=os.path.basename)
 def test_the_examples_stay_offline(path, tmp_path, monkeypatch):
     with open(path, encoding="utf-8") as f:
         source = f.read()
     for name in FRAMEWORKS:
-        if re.search(rf"^(from|import) {name}\b", source, re.M) and importlib.util.find_spec(name) is None:
+        if re.search(rf"^(from|import) {name}\b", source, re.M) and not _installed(name):
             pytest.skip(f"needs {name}")
-    if "langgraph.checkpoint.sqlite" in source and importlib.util.find_spec("langgraph.checkpoint.sqlite") is None:
+    if "langgraph.checkpoint.sqlite" in source and not _installed("langgraph.checkpoint.sqlite"):
         pytest.skip("needs langgraph-checkpoint-sqlite")
     # Off even if this machine has it off already.
     for name in ("CREWAI_DISABLE_TELEMETRY", "CREWAI_DISABLE_TRACKING", "OTEL_SDK_DISABLED",
