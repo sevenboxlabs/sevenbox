@@ -15,6 +15,10 @@ Routes:
   GET  /api/load/explain?path=P&warrant_id=Y -> "why did this happen" for a
                                       Warrant in that same file
 
+Only this machine can use it. Requests whose Host header isn't a local name
+are refused, and so are /api/ requests that another web page makes. See
+`_refusal()`.
+
 `scenario` defaults to "refund". Two are registered (refund, kyc) --
 deliberately more than one, so that sevenbox_demo.visualize's genericity is
 demonstrated by the server actually using it for two different domains, not
@@ -97,7 +101,9 @@ both together.
 from __future__ import annotations
 
 import json
+import sqlite3
 import webbrowser
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Dict, Optional
@@ -153,8 +159,35 @@ _SCENARIOS = {
 _last_live_store: Dict[str, Optional[WarrantStore]] = {name: None for name in _SCENARIOS}
 
 
+_LOCAL_NAMES = ("127.0.0.1", "localhost", "[::1]")
+
+
 class DemoHandler(BaseHTTPRequestHandler):
     server_version = "SevenboxDemo/0.1"
+
+    def _refusal(self, path: str) -> Optional[str]:
+        """Why this request can't be answered, or None if it can.
+
+        Listening on 127.0.0.1 keeps other machines out, but not the web
+        pages open in this machine's browser. There are two ways in.
+
+        A page can point its own domain at 127.0.0.1 (DNS rebinding). The
+        browser then takes this server for part of that page and lets it
+        read the answers. The Host header still carries the page's domain.
+
+        A page can also just request an address here. It can't read the
+        answer, but /api/load would still open the path it names. Browsers
+        say where a request comes from in Sec-Fetch-Site. Anything that
+        isn't a browser doesn't send it and isn't affected.
+        """
+        hosts = self.headers.get_all("Host") or []
+        host = hosts[0].strip().lower() if len(hosts) == 1 else ""
+        name = host if host.endswith("]") else host.rpartition(":")[0] or host
+        if name not in _LOCAL_NAMES:
+            return "This server only answers to 127.0.0.1 and localhost."
+        if path.startswith("/api/") and self.headers.get("Sec-Fetch-Site", "none") not in ("same-origin", "none"):
+            return "This request came from another web page."
+        return None
 
     def _send_json(self, payload, status: int = 200) -> None:
         body = json.dumps(payload).encode("utf-8")
@@ -206,6 +239,11 @@ class DemoHandler(BaseHTTPRequestHandler):
         parsed = urlsplit(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
+
+        refusal = self._refusal(path)
+        if refusal is not None:
+            self._send_json({"error": refusal}, status=403)
+            return
 
         if path in ("/", "/index.html"):
             self._send_file(STATIC_DIR / "index.html")
@@ -308,17 +346,28 @@ class DemoHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _validate_sqlite_path(path_param: Optional[str]) -> Optional[str]:
-        """Returns an error message if `path_param` can't be opened as an
-        existing file, None if it's fine to hand to SqliteDecisionGraphSource.
+        """Returns an error message if `path_param` isn't an existing Sevenbox
+        store, None if it's fine to hand to SqliteDecisionGraphSource.
         Checked here, not left to sqlite3 itself: sqlite3.connect() silently
         *creates* an empty database at a nonexistent path rather than
         raising, which would turn a typo'd path into "here's an empty graph"
-        instead of a clear error.
+        instead of a clear error. Opening a store also creates its tables if
+        they are missing, so another program's SQLite file would come back
+        with Sevenbox tables in it.
         """
         if not path_param:
             return "Missing path"
         if not Path(path_param).is_file():
             return f"No such file: {path_param!r}"
+        try:
+            with closing(sqlite3.connect(path_param)) as db:
+                found = db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'warrants'"
+                ).fetchone()
+        except sqlite3.Error as exc:
+            return f"Could not read {path_param!r} as a SQLite file ({exc})"
+        if found is None:
+            return f"Not a Sevenbox store: {path_param!r}"
         return None
 
     def log_message(self, fmt: str, *args) -> None:
