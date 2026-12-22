@@ -22,7 +22,7 @@ Run: PYTHONPATH=. python3 examples/refund_scenario_openai_agents.py
 import asyncio
 import json
 
-from agents import Agent, Runner, RunConfig, function_tool
+from agents import Agent, Runner, RunConfig, function_tool, set_tracing_disabled
 from agents.models.interface import Model, ModelProvider, ModelResponse
 from agents.usage import Usage
 from openai.types.responses import (
@@ -40,6 +40,9 @@ from warrant_core import (
 )
 from warrant_core import EffectRecord
 from sevenbox_adapters.openai_agents_adapter import sevenbox_agent_run, sevenbox_tool
+
+# With OPENAI_API_KEY set, the Agents SDK sends a trace of each run to OpenAI.
+set_tracing_disabled(True)
 
 
 # --- these two functions are completely ordinary Agents SDK tools -----------

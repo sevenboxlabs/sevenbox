@@ -1,0 +1,57 @@
+name: Publish to PyPI
+
+# Run by hand, one package at a time. PyPI trusts this workflow through a
+# trusted publisher, so there is no token to store. The `pypi` environment
+# asks for an approval before anything is uploaded.
+#
+# warrant-core here is the small Apache 2.0 package in packages/warrant-core.
+# The compiled engine is never uploaded to PyPI.
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        type: choice
+        options: [warrant-core, sevenbox]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build twine pytest
+      - name: Test and build warrant-core
+        if: inputs.package == 'warrant-core'
+        run: |
+          pip install ./packages/warrant-core
+          pytest packages/warrant-core/tests
+          python -m build --outdir dist packages/warrant-core
+      - name: Build sevenbox
+        if: inputs.package == 'sevenbox'
+        run: |
+          # Relative links and images in the README only work on GitHub.
+          perl -pi -e 's{(!\[[^\]]*\]\()(?!https?://)}{$1https://raw.githubusercontent.com/sevenboxlabs/sevenbox/main/}g; s{(?<!!)(\[[^\]]*\]\()(?!https?://|\#|mailto:)}{$1https://github.com/sevenboxlabs/sevenbox/blob/main/}g' README.md
+          python -m build --outdir dist .
+      - run: twine check --strict dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

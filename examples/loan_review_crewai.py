@@ -17,6 +17,11 @@ key needed.
 
 Run: PYTHONPATH=. python3 examples/loan_review_crewai.py
 """
+import os
+
+# CrewAI sends usage telemetry unless this is set before it is imported.
+os.environ.setdefault("CREWAI_DISABLE_TELEMETRY", "true")
+
 from crewai import Agent, BaseLLM, Crew, Process, Task
 from crewai.tools import tool
 

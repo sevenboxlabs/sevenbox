@@ -5,7 +5,7 @@ pip install "sevenbox[llamaindex] @ git+https://github.com/sevenboxlabs/sevenbox
 ```
 
 Install the compiled `warrant-core` wheel for your platform first, as in the
-[README](../../README.md#install). Neither package is on PyPI yet.
+[README](../../README.md#install).
 
 Wrap the run in `sevenbox_llamaindex_run()`, consume
 `handler.stream_events()` yourself, and call `krun.observe(event)` on

@@ -5,7 +5,7 @@ pip install "sevenbox[openai-agents] @ git+https://github.com/sevenboxlabs/seven
 ```
 
 Install the compiled `warrant-core` wheel for your platform first, as in the
-[README](../../README.md#install). Neither package is on PyPI yet.
+[README](../../README.md#install).
 
 One change to an existing Agents SDK app: `@sevenbox_tool` under
 `@function_tool` on each tool function, `sevenbox_agent_run()` around the

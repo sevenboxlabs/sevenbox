@@ -4,15 +4,25 @@ Center in a new process that refuses to look up or reach another machine.
 
 PostgresWarrantStore is not here. It connects to the database it is given,
 through a C library this can't see.
+
+The README also says the examples stay offline, including the ones with a
+framework that sends data on its own. Each example runs here the same way.
 """
+import glob
+import importlib.util
 import os
+import re
 import subprocess
 import sys
 
+import pytest
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-SCRIPT = r'''
-import sys
+# Writes each refused request to stderr when it happens, because frameworks
+# also send at exit, after anything a script could print at its end.
+AUDIT = r'''
+import os, sys
 
 LOOKUPS = ("socket.getaddrinfo", "socket.gethostbyname")
 outside = []
@@ -27,11 +37,14 @@ def audit(event, args):
     host = host.decode() if isinstance(host, bytes) else str(host)
     if host not in ("localhost", "::1") and not host.startswith("127."):
         outside.append((event, host))
+        os.write(2, f"\nREFUSED {host}\n".encode())
         raise OSError("not allowed here")
 
 sys.addaudithook(audit)
+'''
 
-import json, os, tempfile, threading, urllib.request
+SCRIPT = AUDIT + r'''
+import json, tempfile, threading, urllib.request
 from http.server import ThreadingHTTPServer
 
 if sys.argv[1:] == ["control"]:
@@ -82,16 +95,50 @@ print(len(names), "scenarios", outside)
 '''
 
 
-def _run(*args):
+EXAMPLE = AUDIT + r'''
+import runpy
+runpy.run_path(sys.argv[1], run_name="__main__")
+'''
+
+
+def _start(script, *args, **variables):
     path = os.pathsep.join([REPO] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else []))
     env = dict(os.environ, SEVENBOX_ACCEPT_TERMS="1", PYTHONPATH=path, PYTHONIOENCODING="utf-8")
-    proc = subprocess.run([sys.executable, "-c", SCRIPT, *args], capture_output=True, encoding="utf-8",
-                          errors="replace", env=env, timeout=300)
+    env.update(variables)
+    proc = subprocess.run([sys.executable, "-c", script, *args], capture_output=True, encoding="utf-8",
+                          errors="replace", env=env, timeout=300, stdin=subprocess.DEVNULL)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    return proc.stdout.strip()
+    return proc
+
+
+def _run(*args):
+    return _start(SCRIPT, *args).stdout.strip()
 
 
 def test_sevenbox_sends_nothing_over_the_network():
     # First, that the check sees a request when there is one.
     assert "sevenbox.invalid" in _run("control")
     assert _run() == "7 scenarios []"
+
+
+FRAMEWORKS = ("agents", "crewai", "langgraph", "pydantic_ai")
+
+
+@pytest.mark.parametrize("path", sorted(glob.glob(os.path.join(REPO, "examples", "*.py"))), ids=os.path.basename)
+def test_the_examples_stay_offline(path, tmp_path, monkeypatch):
+    with open(path, encoding="utf-8") as f:
+        source = f.read()
+    for name in FRAMEWORKS:
+        if re.search(rf"^(from|import) {name}\b", source, re.M) and importlib.util.find_spec(name) is None:
+            pytest.skip(f"needs {name}")
+    if "langgraph.checkpoint.sqlite" in source and importlib.util.find_spec("langgraph.checkpoint.sqlite") is None:
+        pytest.skip("needs langgraph-checkpoint-sqlite")
+    # Off even if this machine has it off already.
+    for name in ("CREWAI_DISABLE_TELEMETRY", "CREWAI_DISABLE_TRACKING", "OTEL_SDK_DISABLED",
+                 "OPENAI_AGENTS_DISABLE_TRACING"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    # OpenAI's SDK only sends traces when there is a key.
+    proc = _start(EXAMPLE, path, OPENAI_API_KEY="not-a-real-key")
+    assert "REFUSED" not in proc.stderr

@@ -16,11 +16,12 @@ Have your own agent already? Start here, not at the top of `README.md`.
 | A second, unrelated domain for comparison | `kyc_scenario.py`. Same vocabulary, nothing in it is refund specific. |
 
 Every file is a complete script that runs offline, with no network and no
-API keys. The framework examples need that framework's extra. From a clone
+API keys. The CrewAI and OpenAI Agents SDK ones turn off what those
+frameworks send by default. The framework examples need that framework's extra. From a clone
 of this repo:
 
 ```bash
-pip install warrant-core --no-index --find-links https://github.com/sevenboxlabs/sevenbox/releases/expanded_assets/v0.2.4
+pip install warrant-core --no-index --find-links https://github.com/sevenboxlabs/sevenbox/releases/expanded_assets/v0.2.5
 pip install -e ".[langgraph]" langgraph-checkpoint-sqlite
 python examples/durable_payment_langgraph.py
 python examples/refund_scenario_langgraph.py

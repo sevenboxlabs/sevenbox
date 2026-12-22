@@ -24,21 +24,20 @@ every run your agent makes, with the causal graph above.
 
 ## Install
 
-Neither package is on PyPI yet. Both come from this repo, in two commands:
+Both packages come from this repo, in two commands:
 
 ```bash
-pip install warrant-core --no-index --find-links https://github.com/sevenboxlabs/sevenbox/releases/expanded_assets/v0.2.4
-pip install "sevenbox @ git+https://github.com/sevenboxlabs/sevenbox.git@v0.2.4"
+pip install warrant-core --no-index --find-links https://github.com/sevenboxlabs/sevenbox/releases/expanded_assets/v0.2.5
+pip install "sevenbox @ git+https://github.com/sevenboxlabs/sevenbox.git@v0.2.5"
 ```
 
 The first command picks the compiled `warrant-core` engine for your
-platform from the [v0.2.4 release](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.4).
+platform from the [v0.2.5 release](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.5).
 Wheels are built for macOS (arm64), Linux (manylinux x86_64) and Windows
 (AMD64), for Python 3.10 to 3.13. `--no-index` makes pip take the engine
-only from the release and never from PyPI, where `warrant-core` isn't
-published. The second command installs Sevenbox and finds the engine
+only from the release, because the engine isn't published on PyPI. The second command installs Sevenbox and finds the engine
 already there. Add extras the usual way, for example
-`"sevenbox[langgraph] @ git+https://github.com/sevenboxlabs/sevenbox.git@v0.2.4"`.
+`"sevenbox[langgraph] @ git+https://github.com/sevenboxlabs/sevenbox.git@v0.2.5"`.
 
 From a clone, run the first command and then `pip install .` (or
 `pip install -e ".[langgraph]"`). In a Dockerfile, run the same two
@@ -46,12 +45,16 @@ commands. The Linux wheels are x86_64 only, so on an Apple Silicon Mac
 build the image with `--platform linux/amd64`.
 
 You can also download the wheel yourself from the release and
-`pip install warrant_core-0.2.4-<your-platform-and-python-tag>.whl`, then
+`pip install warrant_core-0.2.5-<your-platform-and-python-tag>.whl`, then
 run the second command.
 
 The first time you `import warrant_core`, you'll be shown its evaluation
 terms and asked to press Enter to accept. For CI or non-interactive use,
-set `SEVENBOX_ACCEPT_TERMS=1` instead.
+set `SEVENBOX_ACCEPT_TERMS=1` instead. You can read them before installing
+in [TERMS.md](TERMS.md). In short, evaluating the engine is free, including
+in CI, staging and container images inside your organization. Production
+and real user data need a written agreement, so write to
+julian@sevenbox.dev.
 
 ## Quickstart
 
@@ -169,14 +172,14 @@ means, and what to do in each case.
 
 ## Validation
 
-**488 public tests.** They cover the SDK, all 14 adapters and the
-Postgres store, and run against the real installed framework packages,
-with no network and no API keys. Agent Framework's 16 run in an
+**500 public tests.** They cover the SDK, all 14 adapters and the
+Postgres store, run against the real installed framework packages, and
+need no network and no API keys. Agent Framework's 16 run in an
 environment of their own, because pip cannot resolve it alongside the
-other frameworks; the other 472 run together. The Postgres tests start a
+other frameworks; the other 484 run together. The Postgres tests start a
 local PostgreSQL through `pgserver` (or use `SEVENBOX_TEST_POSTGRES_URL`),
 and the LangGraph crash tests need `langgraph-checkpoint-sqlite`; without
-them those tests are skipped. The engine has its own suite of 495 tests
+them those tests are skipped. The engine has its own suite of 534 tests
 in its private repo.
 
 ## See it running
@@ -201,7 +204,16 @@ for the SDK, the engine and the Operations Center.
 `sevenbox ops` listens on 127.0.0.1.
 
 The tools you write, your model provider and the agent framework you use
-are separate from Sevenbox, and what they send is up to them.
+are separate from Sevenbox, and what they send is up to them. As far
+as we have seen, two of them send data on their own unless you turn it off.
+
+- **CrewAI** sends usage telemetry to telemetry.crewai.com.
+  `CREWAI_DISABLE_TELEMETRY=true` turns it off.
+- **OpenAI Agents SDK** sends traces of your runs to api.openai.com when
+  `OPENAI_API_KEY` is set. `OPENAI_AGENTS_DISABLE_TRACING=1` turns it off.
+
+We checked this with crewai 1.15.52 and openai-agents 0.20.0. The examples
+in this repo turn both off.
 
 ## Security
 
@@ -216,8 +228,8 @@ Sevenbox has two parts, and each one has its own license.
 
 | Part | License |
 |---|---|
-| Everything in this repository. The SDK, the adapters, the Operations Center, the Mastra bridge, the examples, the docs and the tests. | [Apache License 2.0](LICENSE). You can use, change and redistribute it, commercial use included, if you keep the license and the copyright notices and say which files you changed. |
-| The `warrant-core` engine. The compiled wheels attached to the [releases](https://github.com/sevenboxlabs/sevenbox/releases). | Its own evaluation terms, `TERMS.md`. The file comes inside the wheel and is shown the first time the engine is imported. The engine is not open source and not yet licensed for redistribution. |
+| Everything in this repository. The SDK, the adapters, the Operations Center, the Mastra bridge, the examples, the docs, the tests, and the small [`packages/warrant-core`](packages/warrant-core) package, which checks the record ids of a store without the engine. | [Apache License 2.0](LICENSE). You can use, change and redistribute it, commercial use included, if you keep the license and the copyright notices and say which files you changed. |
+| The `warrant-core` engine. The compiled wheels attached to the [releases](https://github.com/sevenboxlabs/sevenbox/releases). | Its own evaluation terms, [`TERMS.md`](TERMS.md), which also come inside the wheel. You can evaluate it for free, and build it into container images that stay inside your organization. Production, real user data and giving copies to anyone else need a written agreement. The engine is not open source. |
 
 The SDK needs the engine to run, so using Sevenbox means accepting both.
 The Apache License doesn't cover the engine, and `TERMS.md` doesn't change

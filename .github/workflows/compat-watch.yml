@@ -33,16 +33,17 @@ jobs:
             # thread from LangGraph's SQLite checkpointer in a new process.
             test_deps: langgraph-checkpoint-sqlite
           # tests/test_durable_in_agent_tools.py runs only the installed
-          # framework's cases; the others skip.
+          # framework's cases; the others skip. tests/test_no_network.py is in
+          # the two whose framework sends data unless it is turned off.
           - extra: openai-agents
             package: openai-agents
-            tests: tests/test_openai_agents_adapter.py tests/test_durable_in_agent_tools.py
+            tests: tests/test_openai_agents_adapter.py tests/test_durable_in_agent_tools.py tests/test_no_network.py
           - extra: pydantic-ai
             package: pydantic-ai
             tests: tests/test_pydantic_ai_adapter.py tests/test_durable_in_agent_tools.py
           - extra: crewai
             package: crewai
-            tests: tests/test_crewai_adapter.py tests/test_durable_in_agent_tools.py
+            tests: tests/test_crewai_adapter.py tests/test_durable_in_agent_tools.py tests/test_no_network.py
           - extra: deep-agents
             package: deepagents
             tests: tests/test_deep_agents_adapter.py tests/test_durable_in_agent_tools.py
