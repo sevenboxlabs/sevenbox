@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "warrant-core"
+# Below 0.1.0 on purpose. Every sevenbox release asks for warrant-core 0.1.0
+# or later, which is the compiled engine, so pip never takes this package
+# for the engine.
+version = "0.0.1"
+description = "Checks the record ids of a Sevenbox store, without the Sevenbox engine."
+readme = "README.md"
+authors = [
+    { name = "Julian Montana Martinez", email = "julian@sevenbox.dev" },
+]
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = []
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Security",
+]
+
+[project.urls]
+Homepage = "https://sevenbox.dev"
+Repository = "https://github.com/sevenboxlabs/sevenbox"
+
+[tool.setuptools.packages.find]
+where = ["src"]
