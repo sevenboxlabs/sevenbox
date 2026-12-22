@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_adapters.openai_agents_adapter -- the "sevenbox wrap" story for the
 OpenAI Agents SDK (`agents` package, `openai-agents` on PyPI).

@@ -1,3 +1,4 @@
+// Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 const KIND_COLORS = {
   axiom: "var(--c-axiom)",
   oracle: "var(--c-oracle)",

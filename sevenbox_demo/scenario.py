@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_demo.scenario -- the refund scenario used throughout every phase of this
 project, running here exactly the way a customer's application would: through

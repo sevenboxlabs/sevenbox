@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_adapters.haystack_adapter -- the "sevenbox wrap" story for Haystack
 Agents (`haystack-ai` on PyPI, deepset's LLM/pipeline framework).

@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 SevenboxSession -- an ambient context that Sevenbox-decorated functions find automatically
 via a contextvar, so application code never has to thread a store/executor through

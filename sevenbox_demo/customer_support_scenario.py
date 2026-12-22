@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_demo.customer_support_scenario -- a sixth scenario, in a domain
 distinct from every scenario before it, wired into the same server/

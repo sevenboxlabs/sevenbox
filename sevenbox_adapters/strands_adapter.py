@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_adapters.strands_adapter -- the "sevenbox wrap" story for AWS Strands
 Agents (`strands-agents` on PyPI).

@@ -1,3 +1,4 @@
+// Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 /**
  * sevenboxStepLogger -- the TypeScript/Node-side half of Sevenbox's Mastra
  * integration. Emits a structured JSONL event log from a real Mastra

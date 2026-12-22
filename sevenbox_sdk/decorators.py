@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 The decorator surface. This is the entire public vocabulary an application
 developer needs:

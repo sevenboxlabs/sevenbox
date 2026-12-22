@@ -1,3 +1,4 @@
+// Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 /**
  * Real, network-free Mastra Agent run: one model turn requests TWO
  * genuinely independent tool calls (check_watchlist + verify_document),

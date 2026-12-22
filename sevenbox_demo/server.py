@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_demo.server -- a small local HTTP server for the Sevenbox demo, built entirely
 on Python's standard library (http.server), matching warrant_core's own

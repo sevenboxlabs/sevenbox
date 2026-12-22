@@ -169,11 +169,11 @@ means, and what to do in each case.
 
 ## Validation
 
-**468 public tests.** They cover the SDK, all 14 adapters and the
+**469 public tests.** They cover the SDK, all 14 adapters and the
 Postgres store, and run against the real installed framework packages,
 with no network and no API keys. Agent Framework's 16 run in an
 environment of their own, because pip cannot resolve it alongside the
-other frameworks; the other 452 run together. The Postgres tests start a
+other frameworks; the other 453 run together. The Postgres tests start a
 local PostgreSQL through `pgserver` (or use `SEVENBOX_TEST_POSTGRES_URL`),
 and the LangGraph crash tests need `langgraph-checkpoint-sqlite`; without
 them those tests are skipped. The engine has its own suite of 495 tests
@@ -189,13 +189,43 @@ sevenbox ops     # opens a local Operations Center over whatever store you point
 
 More at [sevenbox.dev](https://sevenbox.dev).
 
+## What Sevenbox sends over the network
+
+Nothing. The SDK, the adapters, the Operations Center and the engine have
+no telemetry and make no requests to Sevenbox or to anyone else. Your
+records stay in the store you choose, and accepting the engine's terms
+only writes a file in `~/.sevenbox`. `tests/test_no_network.py` checks it
+for the SDK, the engine and the Operations Center.
+
+`PostgresWarrantStore` connects to the database you give it, and
+`sevenbox ops` listens on 127.0.0.1.
+
+The tools you write, your model provider and the agent framework you use
+are separate from Sevenbox, and what they send is up to them.
+
+## Security
+
+To report a vulnerability, write to julian@sevenbox.dev instead of opening
+an issue. See [SECURITY.md](SECURITY.md).
+
 ## License
 
-The SDK, adapters, and demo in this repo are licensed under
-[Apache 2.0](LICENSE). The `warrant-core` engine is distributed
-separately as a compiled binary, under its own evaluation terms
-(`TERMS.md`, included with that package) — not open source, not yet
-licensed for redistribution.
+Copyright 2026 Julian Montana.
+
+Sevenbox has two parts, and each one has its own license.
+
+| Part | License |
+|---|---|
+| Everything in this repository. The SDK, the adapters, the Operations Center, the Mastra bridge, the examples, the docs and the tests. | [Apache License 2.0](LICENSE). You can use, change and redistribute it, commercial use included, if you keep the license and the copyright notices and say which files you changed. |
+| The `warrant-core` engine. The compiled wheels attached to the [releases](https://github.com/sevenboxlabs/sevenbox/releases). | Its own evaluation terms, `TERMS.md`. The file comes inside the wheel and is shown the first time the engine is imported. The engine is not open source and not yet licensed for redistribution. |
+
+The SDK needs the engine to run, so using Sevenbox means accepting both.
+The Apache License doesn't cover the engine, and `TERMS.md` doesn't change
+the license of the code in this repository.
+
+The Operations Center includes the Inter and IBM Plex Mono fonts. They
+belong to their authors and are under the SIL Open Font License 1.1, in
+[`sevenbox_demo/static/fonts`](sevenbox_demo/static/fonts).
 
 ## Contact
 
