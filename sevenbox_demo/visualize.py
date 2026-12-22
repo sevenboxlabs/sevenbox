@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_demo.visualize -- pure rendering of warrant_core's domain objects
 (DecisionGraph, Explanation) into the JSON shape sevenbox_demo's frontend

@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_adapters.openhands_adapter -- the "sevenbox wrap" story for the OpenHands
 SDK (`openhands-sdk` on PyPI, the actively-developed programmatic core of

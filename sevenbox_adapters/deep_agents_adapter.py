@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_adapters.deep_agents_adapter -- the "sevenbox wrap" story for Deep Agents
 (`deepagents` on PyPI, built on `langchain.agents.create_agent`).

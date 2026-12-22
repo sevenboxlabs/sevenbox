@@ -1,3 +1,4 @@
+// Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 /**
  * Real, network-free Mastra Agent run: two SEQUENTIAL model turns, each
  * requesting one tool call -- the companion scenario to

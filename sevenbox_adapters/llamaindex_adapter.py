@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_adapters.llamaindex_adapter -- the "sevenbox wrap" story for LlamaIndex
 Agents (`llama-index-core` on PyPI).

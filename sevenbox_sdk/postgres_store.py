@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_sdk.postgres_store -- PostgresWarrantStore, a store that several
 processes, pods or machines can share.

@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 The SDK side of durable operations -- thin on purpose. Every rule (what an
 operation_id is, which states exist, when a NotFound can be trusted) lives in

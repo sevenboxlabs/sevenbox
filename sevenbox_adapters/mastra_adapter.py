@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_adapters.mastra_adapter -- the Python-side half of Sevenbox's Mastra
 integration (`@mastra/core` on npm, a TypeScript-native agent framework

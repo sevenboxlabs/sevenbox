@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_adapters.smolagents_adapter -- the "sevenbox wrap" story for Smolagents
 (`smolagents` on PyPI, Hugging Face's agent framework).

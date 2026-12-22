@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_adapters.crewai_adapter -- the "sevenbox wrap" story for CrewAI
 (`crewai` package on PyPI).

@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_demo.kyc_scenario -- a second scenario, in a different domain, wired
 into the same server/visualization layer as sevenbox_demo.scenario. This exists

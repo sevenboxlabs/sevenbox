@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_demo.procurement_scenario -- a fourth scenario, in a domain distinct
 from refund/kyc/security-incident, wired into the same server/

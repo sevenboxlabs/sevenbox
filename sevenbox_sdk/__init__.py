@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 from .traced import Traced
 from .session import SevenboxSession
 from .decorators import derive, oracle, tool, human, irreversible, compensable

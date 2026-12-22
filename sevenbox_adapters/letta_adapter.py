@@ -1,3 +1,4 @@
+# Copyright 2026 Julian Montana. Licensed under the Apache License 2.0.
 """
 sevenbox_adapters.letta_adapter -- the "sevenbox wrap" story for Letta
 (`letta-client` on PyPI, the official Python client for the Letta API).
