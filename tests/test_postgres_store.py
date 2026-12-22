@@ -478,11 +478,13 @@ def not_found_reconciler():
 @pytest.fixture
 def without_claims(monkeypatch):
     """The store with its claims switched off: what any shared store without
-    them does. Its intent lookup goes too, since it answers from the intent
-    claim; the engine then finds intents by reading every record."""
+    them does. Its intent lookup goes too, and so does reading one
+    operation's records, since both start from the intent claim; the engine
+    then finds intents and an operation's state by reading every record."""
     monkeypatch.setattr(postgres_store, "_claim", lambda warrant: None)
     monkeypatch.setattr(postgres_store, "_settled_attempt", lambda warrant: None)
     monkeypatch.delattr(PostgresWarrantStore, "find_durable_intent")
+    monkeypatch.delattr(PostgresWarrantStore, "durable_operation_records")
 
 
 def reads_then_waits(on_first_read):
