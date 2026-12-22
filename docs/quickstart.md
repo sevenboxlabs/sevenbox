@@ -8,16 +8,17 @@ actually does.
 
 ```bash
 python3.12 -m venv venv && source venv/bin/activate   # Windows: py -3.12 -m venv venv && venv\Scripts\activate
-pip install warrant_core-0.2.4-<your-platform-and-python-tag>.whl
+pip install warrant-core --no-index --find-links https://github.com/sevenboxlabs/sevenbox/releases/expanded_assets/v0.2.4
 git clone https://github.com/sevenboxlabs/sevenbox.git && cd sevenbox
 pip install -e .
 ```
 
-The wheel is the compiled `warrant-core` engine. Download the one for your
+The first `pip install` picks the compiled `warrant-core` engine for your
 OS and Python version from the
-[Releases page](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.4);
-neither package is on PyPI yet. `pip install -e .` then installs Sevenbox
-itself and resolves its `warrant-core` requirement against that wheel.
+[v0.2.4 release](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.4),
+and `--no-index` keeps pip from looking for it on PyPI, where it isn't
+published. `pip install -e .` then installs Sevenbox itself and finds the
+engine already there.
 
 **Python 3.10-3.13
 only, never 3.14**: `crewai`, one of Sevenbox's optional framework

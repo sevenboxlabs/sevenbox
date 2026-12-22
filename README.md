@@ -24,36 +24,30 @@ every run your agent makes, with the causal graph above.
 
 ## Install
 
-Neither package is on PyPI yet. Both come from this repo.
-
-**1. Install the compiled `warrant-core` engine.** Go to this repo's
-[Releases page](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.4)
-and download the wheel matching your OS and Python version (3.10-3.13),
-then:
+Neither package is on PyPI yet. Both come from this repo, in two commands:
 
 ```bash
-pip install warrant_core-0.2.4-<your-platform-and-python-tag>.whl
+pip install warrant-core --no-index --find-links https://github.com/sevenboxlabs/sevenbox/releases/expanded_assets/v0.2.4
+pip install "sevenbox @ git+https://github.com/sevenboxlabs/sevenbox.git@v0.2.4"
 ```
 
-Wheels are built for macOS (arm64), Linux (manylinux x86_64), and Windows
-(AMD64) — e.g. `warrant_core-0.2.4-cp312-cp312-macosx_11_0_arm64.whl` for
-macOS on Python 3.12, or `...-manylinux_2_17_x86_64.manylinux2014_x86_64.whl`
-for Linux, or `...-win_amd64.whl` for Windows.
+The first command picks the compiled `warrant-core` engine for your
+platform from the [v0.2.4 release](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.4).
+Wheels are built for macOS (arm64), Linux (manylinux x86_64) and Windows
+(AMD64), for Python 3.10 to 3.13. `--no-index` makes pip take the engine
+only from the release and never from PyPI, where `warrant-core` isn't
+published. The second command installs Sevenbox and finds the engine
+already there. Add extras the usual way, for example
+`"sevenbox[langgraph] @ git+https://github.com/sevenboxlabs/sevenbox.git@v0.2.4"`.
 
-**2. Install `sevenbox` itself**, directly from this repo:
+From a clone, run the first command and then `pip install .` (or
+`pip install -e ".[langgraph]"`). In a Dockerfile, run the same two
+commands. The Linux wheels are x86_64 only, so on an Apple Silicon Mac
+build the image with `--platform linux/amd64`.
 
-```bash
-pip install git+https://github.com/sevenboxlabs/sevenbox.git
-```
-
-Or, if you've already cloned it:
-
-```bash
-pip install .
-```
-
-pip resolves `sevenbox`'s `warrant-core>=0.2.4,<0.3` requirement against the
-wheel you installed in step 1 and won't try to reach PyPI for it.
+You can also download the wheel yourself from the release and
+`pip install warrant_core-0.2.4-<your-platform-and-python-tag>.whl`, then
+run the second command.
 
 The first time you `import warrant_core`, you'll be shown its evaluation
 terms and asked to press Enter to accept. For CI or non-interactive use,
@@ -175,11 +169,11 @@ means, and what to do in each case.
 
 ## Validation
 
-**467 public tests.** They cover the SDK, all 14 adapters and the
+**468 public tests.** They cover the SDK, all 14 adapters and the
 Postgres store, and run against the real installed framework packages,
 with no network and no API keys. Agent Framework's 16 run in an
 environment of their own, because pip cannot resolve it alongside the
-other frameworks; the other 451 run together. The Postgres tests start a
+other frameworks; the other 452 run together. The Postgres tests start a
 local PostgreSQL through `pgserver` (or use `SEVENBOX_TEST_POSTGRES_URL`),
 and the LangGraph crash tests need `langgraph-checkpoint-sqlite`; without
 them those tests are skipped. The engine has its own suite of 495 tests

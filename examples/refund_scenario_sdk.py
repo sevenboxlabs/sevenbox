@@ -1,10 +1,9 @@
 """
-The same refund scenario as examples/refund_scenario.py (Phase 1, hand-built
-Warrants) and examples/refund_scenario_runtime.py (Phase 2, registered Rules) --
-now written the way an application developer actually would with the SDK.
+The same refund scenario as examples/refund_scenario.py (hand-built
+Warrants), now written the way an application developer actually would with
+the SDK.
 
-Compare this file's line count and shape to the other two. That comparison IS
-the Phase 3 deliverable, not just this file in isolation.
+Compare this file's line count and shape to that one.
 
 Run: PYTHONPATH=. python3 examples/refund_scenario_sdk.py
 """
