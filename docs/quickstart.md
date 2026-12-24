@@ -8,14 +8,14 @@ actually does.
 
 ```bash
 python3.12 -m venv venv && source venv/bin/activate   # Windows: py -3.12 -m venv venv && venv\Scripts\activate
-pip install warrant-core --no-index --find-links https://github.com/sevenboxlabs/sevenbox/releases/expanded_assets/v0.2.5
+pip install warrant-core --no-index --find-links https://github.com/sevenboxlabs/sevenbox/releases/expanded_assets/v0.2.6
 git clone https://github.com/sevenboxlabs/sevenbox.git && cd sevenbox
 pip install -e .
 ```
 
 The first `pip install` picks the compiled `warrant-core` engine for your
 OS and Python version from the
-[v0.2.5 release](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.5),
+[v0.2.6 release](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.6),
 and `--no-index` keeps pip from looking for it on PyPI, where the engine
 isn't published. `pip install -e .` then installs Sevenbox itself and finds the
 engine already there.

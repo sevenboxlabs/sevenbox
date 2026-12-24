@@ -200,10 +200,10 @@ def issue_refund(decision, refund_request_id, order_id, amount, requested_at):
   order again after a restart still gets the same operation. Pass
   `identity_provenance=True` if the same values coming from a different
   decision should be a different operation.
-- Durable calls need a persistent store, `SqliteWarrantStore` for one
-  process or `PostgresWarrantStore` for several (see
-  [Several workers](#several-workers)). The in-memory store is rejected
-  with an error.
+- Durable calls need a persistent store, `SqliteWarrantStore` on one
+  machine or `PostgresWarrantStore` for containers and several machines
+  (see [Several workers](#several-workers)). The in-memory store is
+  rejected with an error.
 - `current_operation_id()` returns the operation's id, and only works
   inside a durable call. The id stays the same across retries and
   restarts, so use it as the target system's idempotency key.
@@ -339,12 +339,31 @@ outcome was never confirmed, instead of inventing one.
 
 ### Several workers
 
-`SqliteWarrantStore` keeps the record in a local file. In a container that
-file goes away with the container, so its replacement starts with no record
-of what was attempted. When several processes, pods or machines run durable
-calls, use `PostgresWarrantStore`, which keeps the record in a database they
-all reach. A replacement finds the attempt, refuses to repeat it, and
-`recover()` checks it with the target system.
+Two workers can resume the same operation at the same moment. Both ask the
+target system, both hear that it never happened, and both are about to make
+the call. What stops the second one is a claim. Right before the call, a
+worker writes a record that it is making this attempt, and the store accepts
+only one per attempt. The other worker gets `OperationAttemptedError` before
+calling.
+[`examples/durable_payment_two_workers.py`](../examples/durable_payment_two_workers.py)
+runs that race with two real processes.
+
+Which store to use depends on where the workers run.
+
+- **Processes on one machine** can share a `SqliteWarrantStore` file on a
+  local disk, each with a store of its own. This needs warrant-core 0.2.6 or
+  later. Before that, two processes at that exact moment could both make the
+  call. Don't put the file on a network filesystem, where SQLite's locks
+  can't be relied on.
+- **Containers, pods or several machines** need `PostgresWarrantStore`. A
+  container's local file goes away with it, so its replacement would start
+  with no record of what was attempted. With the record in a database they
+  all reach, a replacement finds the attempt, refuses to repeat it, and
+  `recover()` checks it with the target system.
+
+The claim covers workers that share the record. Send
+`current_operation_id()` as the idempotency key too, which covers everything
+else for as long as the target system remembers it.
 
 ```python
 from datetime import timedelta
@@ -362,16 +381,15 @@ with PostgresWarrantStore("postgresql://user:password@db:5432/app") as store, \
   if they don't exist. To keep them in a schema of their own, create the
   schema and add `?options=-csearch_path%3Dsevenbox` to the connection
   string.
-- If two workers start the same operation at the same moment, one of them
-  runs it and the other gets `OperationAttemptedError` before acting. The
-  database enforces this, so it holds across machines. It needs
+- The database enforces the claim, so it holds across machines. It needs
   warrant-core 0.2.1 or later: with 0.2.0, two workers whose clocks read the
   same instant could both run it.
-- Pass `older_than` to `recover()`, longer than your slowest call including
-  timeouts. Without it, a worker running `recover()` while another worker's
-  call is still in flight can get `NotFound` from the target and let the
-  operation run a second time. Each attempt's age is measured by the
-  database's clock, so every worker sees the same age.
+- With either store, pass `older_than` to `recover()`, longer than your
+  slowest call including timeouts. Without it, a worker running `recover()`
+  while another worker's call is still in flight can get `NotFound` from the
+  target and let the operation run a second time. On Postgres each attempt's
+  age is measured by the database's clock, so every worker sees the same
+  age.
 - One store holds one connection, which threads share in turn. Give each
   worker process its own store.
 - A durable call doesn't read the whole store, with either store. A new

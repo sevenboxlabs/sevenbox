@@ -57,8 +57,8 @@ with SqliteWarrantStore("sevenbox.db") as store, SevenboxSession(store=store) as
   `session.recover()` the same call returns the recorded result.
 - Several frameworks run tools on worker threads. The session reaches
   them in every framework below, and `SqliteWarrantStore` works there
-  from warrant-core 0.2.1 (sevenbox requires 0.2.5).
-- When several workers share a `PostgresWarrantStore`, run
+  from warrant-core 0.2.1 (sevenbox requires 0.2.6).
+- When several workers share a store, SQLite or Postgres, run
   `session.recover(older_than=...)` instead, so a call still in flight on
   another worker isn't reconciled. See the
   [API reference](../api-reference.md).

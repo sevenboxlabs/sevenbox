@@ -28,7 +28,7 @@ jobs:
         include:
           - extra: langgraph
             package: langgraph
-            tests: tests/test_langgraph_adapter.py tests/test_langgraph_adapter_branching_compose.py tests/test_langgraph_adapter_frontier.py tests/test_langgraph_adapter_redaction.py tests/test_langgraph_adapter_durable.py tests/test_example_durable_payment_langgraph.py
+            tests: tests/test_langgraph_adapter.py tests/test_langgraph_adapter_branching_compose.py tests/test_langgraph_adapter_frontier.py tests/test_langgraph_adapter_redaction.py tests/test_langgraph_adapter_durable.py tests/test_example_durable_payment_langgraph.py tests/test_example_durable_payment_two_workers.py
             # Only for the tests: the durable-node crash tests resume a
             # thread from LangGraph's SQLite checkpointer in a new process.
             test_deps: langgraph-checkpoint-sqlite
