@@ -28,17 +28,17 @@ every run your agent makes, with the causal graph above.
 Both packages come from this repo, in two commands:
 
 ```bash
-pip install warrant-core --no-index --find-links https://github.com/sevenboxlabs/sevenbox/releases/expanded_assets/v0.2.5
-pip install "sevenbox @ git+https://github.com/sevenboxlabs/sevenbox.git@v0.2.5"
+pip install warrant-core --no-index --find-links https://github.com/sevenboxlabs/sevenbox/releases/expanded_assets/v0.2.6
+pip install "sevenbox @ git+https://github.com/sevenboxlabs/sevenbox.git@v0.2.6"
 ```
 
 The first command picks the compiled `warrant-core` engine for your
-platform from the [v0.2.5 release](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.5).
+platform from the [v0.2.6 release](https://github.com/sevenboxlabs/sevenbox/releases/tag/v0.2.6).
 Wheels are built for macOS (arm64), Linux (manylinux x86_64) and Windows
 (AMD64), for Python 3.10 to 3.13. `--no-index` makes pip take the engine
 only from the release, because the engine isn't published on PyPI. The second command installs Sevenbox and finds the engine
 already there. Add extras the usual way, for example
-`"sevenbox[langgraph] @ git+https://github.com/sevenboxlabs/sevenbox.git@v0.2.5"`.
+`"sevenbox[langgraph] @ git+https://github.com/sevenboxlabs/sevenbox.git@v0.2.6"`.
 
 From a clone, run the first command and then `pip install .` (or
 `pip install -e ".[langgraph]"`). In a Dockerfile, run the same two
@@ -46,7 +46,7 @@ commands. The Linux wheels are x86_64 only, so on an Apple Silicon Mac
 build the image with `--platform linux/amd64`.
 
 You can also download the wheel yourself from the release and
-`pip install warrant_core-0.2.5-<your-platform-and-python-tag>.whl`, then
+`pip install warrant_core-0.2.6-<your-platform-and-python-tag>.whl`, then
 run the second command.
 
 The first time you `import warrant_core`, you'll be shown its evaluation
@@ -144,10 +144,17 @@ are opt in, and calls without `durable=True` behave exactly as before.
   example, two $50 refunds to order 4471 with `refund_request_id` RR-101 and
   RR-102 are two operations, and both go out.
 - **Store.** Durable calls need a persistent store, because the record of
-  an attempt has to survive a crash. Use `SqliteWarrantStore` for one
-  process, and `PostgresWarrantStore` when several processes or containers
-  share the work, so a replacement container still finds the record. The
-  in-memory store is rejected.
+  an attempt has to survive a crash. Use `SqliteWarrantStore` when
+  everything runs on one machine, and `PostgresWarrantStore` for containers
+  or several machines, so a replacement container still finds the record.
+  The in-memory store is rejected.
+- **Several workers.** If two workers pick up the same operation at the
+  same moment, one makes the call and the other gets
+  `OperationAttemptedError` before calling. Both stores enforce it, SQLite
+  from warrant-core 0.2.6.
+  [`examples/durable_payment_two_workers.py`](examples/durable_payment_two_workers.py)
+  runs that race. Pass `older_than` to `recover()` when workers share a
+  store.
 - **Idempotency key.** Inside the call, `current_operation_id()` returns an
   id that stays the same across retries and restarts. Send it to the
   target system as its idempotency key.
@@ -173,14 +180,14 @@ means, and what to do in each case.
 
 ## Validation
 
-**500 public tests.** They cover the SDK, all 14 adapters and the
+**506 public tests.** They cover the SDK, all 14 adapters and the
 Postgres store, run against the real installed framework packages, and
 need no network and no API keys. Agent Framework's 16 run in an
 environment of their own, because pip cannot resolve it alongside the
-other frameworks; the other 484 run together. The Postgres tests start a
+other frameworks; the other 490 run together. The Postgres tests start a
 local PostgreSQL through `pgserver` (or use `SEVENBOX_TEST_POSTGRES_URL`),
 and the LangGraph crash tests need `langgraph-checkpoint-sqlite`; without
-them those tests are skipped. The engine has its own suite of 534 tests
+them those tests are skipped. The engine has its own suite of 560 tests
 in its private repo.
 
 ## See it running

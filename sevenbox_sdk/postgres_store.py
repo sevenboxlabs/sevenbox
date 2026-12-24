@@ -4,7 +4,8 @@ sevenbox_sdk.postgres_store -- PostgresWarrantStore, a store that several
 processes, pods or machines can share.
 
 Why it exists. SqliteWarrantStore keeps the record of a durable operation in
-a local file, and in a container that file goes away with the pod. A
+a local file, which processes on one machine can share (from warrant-core
+0.2.6), but in a container that file goes away with the pod. A
 rescheduled pod starts with an empty store and has no record that a refund
 was attempted. The operation_id still comes out the same, because it's
 computed from the identity values and not read from the file, so a target

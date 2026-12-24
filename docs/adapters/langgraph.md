@@ -144,6 +144,13 @@ the start without one.
 - A durable node needs a persistent store. The in-memory store is rejected
   with an error. `krun.session.operations()` lists every durable operation
   in the store with its state.
+- Two workers can resume the same checkpoint at the same moment, and
+  LangGraph runs the node in both. With `durable=True` one of them makes the
+  call and the other gets `OperationAttemptedError` before calling. In the
+  snippet above that holds for processes on one machine, from warrant-core
+  0.2.6. For containers or several machines, use `PostgresWarrantStore`.
+  When workers share a store, pass `older_than` to `recover()`. See
+  [Several workers](../api-reference.md#several-workers).
 - LangGraph runs parallel branches on worker threads. With
   `SqliteWarrantStore` that needs warrant-core 0.2.1 or later; 0.2.0 raised
   `sqlite3.ProgrammingError` from any node in a parallel branch, durable or
@@ -157,6 +164,8 @@ without it.
 
 Runnable durable example:
 [`examples/durable_payment_langgraph.py`](../../examples/durable_payment_langgraph.py).
+Two workers racing the same refund:
+[`examples/durable_payment_two_workers.py`](../../examples/durable_payment_two_workers.py).
 Full example with replay and compensation, without a durable node:
 [`examples/refund_scenario_langgraph.py`](../../examples/refund_scenario_langgraph.py).
 Branching/fan-out: [`examples/loan_review_scenario_langgraph_branching.py`](../../examples/loan_review_scenario_langgraph_branching.py).

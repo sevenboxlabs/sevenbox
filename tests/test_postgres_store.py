@@ -13,6 +13,7 @@ Three parts:
      postgres_store.py, reproduced with the store's protection switched off
      (the double call happens) and on (it doesn't).
 """
+import contextlib
 import dataclasses
 import json
 import os
@@ -596,6 +597,64 @@ def test_six_workers_starting_the_same_refund_send_it_once(pg_conninfo):
     calls, outcomes = race(pg_conninfo, workers=6)
     assert len(calls) == 1
     assert sum(o == "called" for o in outcomes.values()) == 1
+
+
+def resume_race(conninfo):
+    """The race a reader asked about: a worker died before paying, two others
+    resume, and both have already heard "never happened" and read that the
+    refund can be tried again before either one writes its retry."""
+    calls, outcomes, barrier = [], {}, threading.Barrier(2)
+
+    def dies():
+        raise KeyboardInterrupt   # not an outcome: the attempt stays unknown
+
+    first = make_refund(calls, hold=dies)
+
+    def die():
+        with PostgresWarrantStore(conninfo) as s:
+            with contextlib.suppress(KeyboardInterrupt):
+                refund_once(s, first)
+            with SevenboxSession(store=s) as session:
+                (status,) = session.recover(reconcilers=not_found_reconciler())
+                assert status.state == OperationState.CONFIRMED_ABSENT
+
+    dead = threading.Thread(target=die, name="pod-a")
+    dead.start(), dead.join()
+    assert calls == []
+
+    class HeldBeforeRetrying(PostgresWarrantStore):
+        def add(self, warrant):
+            if "durable_retry" in warrant.content:
+                barrier.wait(timeout=20)
+            return super().add(warrant)
+
+    issue_refund = make_refund(calls)
+
+    def worker():
+        with HeldBeforeRetrying(conninfo) as s:
+            outcomes[threading.current_thread().name] = refund_once(s, issue_refund)
+
+    threads = [threading.Thread(target=worker, name=n) for n in ("pod-b", "pod-c")]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    return calls, outcomes
+
+
+def test_without_claims_two_workers_resuming_the_same_refund_both_send_it(pg_conninfo, without_claims):
+    calls, outcomes = resume_race(pg_conninfo)
+    assert len(calls) == 2
+    assert set(outcomes.values()) == {"called"}
+
+
+def test_two_workers_resuming_the_same_refund_send_it_once(pg_conninfo):
+    calls, outcomes = resume_race(pg_conninfo)
+    assert len(calls) == 1
+    (refusal,) = [o for o in outcomes.values() if o != "called"]
+    assert "Another process is already running this operation" in refusal
+    with PostgresWarrantStore(pg_conninfo) as s:
+        (operation,) = find_operations(s)
+        assert operation.state == OperationState.CONFIRMED
+        assert len(operation.attempts) == 2   # the one that died, and one retry
 
 
 def test_two_workers_whose_clocks_read_the_same_instant_send_it_once(pg_conninfo):
