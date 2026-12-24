@@ -98,6 +98,25 @@ Microsoft Agent Framework, Mastra, OpenHands, LlamaIndex Agents,
 Smolagents, Letta, Google ADK, AWS Strands Agents, Haystack Agents. A
 10-15 line usage page for each lives in [`docs/adapters/`](docs/adapters/).
 
+## When you don't need it
+
+Sevenbox is for agents that change something outside themselves, like
+issuing a refund, sending a payment or updating a record in another system.
+In these cases something simpler is enough.
+
+- **The agent only reads, answers or drafts.** If a person reads the result
+  and decides what to do, your logs or traces will do.
+- **You want to look into prompts, cost or latency.** Sevenbox doesn't
+  measure tokens or response times. Use an observability tool for that.
+- **The agent makes one call and the provider honors idempotency keys.** If
+  you can send the same key again after a restart, before it expires, that
+  key already prevents the double payment.
+
+Sevenbox helps when a key isn't enough. The provider may have no keys, or the
+key may have expired. You may need to know whether an action went out, or a
+fact may turn out to be wrong and you have to find every action that came
+from it.
+
 ## Resolving obligations
 
 Finding a pending compensation obligation is half the story;
@@ -242,6 +261,19 @@ Sevenbox has two parts, and each one has its own license.
 The SDK needs the engine to run, so using Sevenbox means accepting both.
 The Apache License doesn't cover the engine, and `TERMS.md` doesn't change
 the license of the code in this repository.
+
+### Using it in production
+
+Testing the engine is free, in development, CI and staging. Production needs
+a short written agreement. Write to julian@sevenbox.dev and say what your
+agent does and where it would run. We don't need your code or your data.
+
+- **You keep your records.** They live in your own SQLite file or Postgres
+  database. You can read them with plain SQL, and
+  [`packages/warrant-core`](packages/warrant-core) checks the record ids of a
+  SQLite store without the engine.
+- **The engine stays closed.** The agreement lets you run it, and doesn't
+  include its source code or transfer its ownership.
 
 The Operations Center includes the Inter and IBM Plex Mono fonts. They
 belong to their authors and are under the SIL Open Font License 1.1, in
