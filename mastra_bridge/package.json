@@ -6,7 +6,8 @@
   "description": "TypeScript/Node-side log emitter for Sevenbox's Mastra integration. See sevenbox_adapters/mastra_adapter.py for the Python-side importer that reads its output.",
   "main": "sevenboxStepLogger.mjs",
   "scripts": {
-    "example:kyc": "node examples/kyc_scenario.mjs"
+    "example:kyc": "node examples/kyc_scenario_parallel.mjs",
+    "example:kyc-sequential": "node examples/kyc_scenario_sequential.mjs"
   },
   "dependencies": {
     "@mastra/core": "^1.57.0",

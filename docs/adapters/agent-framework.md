@@ -10,6 +10,9 @@ Install the compiled `warrant-core` wheel for your platform first, as in the
 > Installs cleanly on its own, but conflicts (`resolution-too-deep`)
 > with this project's other 12 framework extras if installed into the
 > same environment. Use a dedicated venv for this one.
+>
+> With `uv pip install`, add `--prerelease allow`. The framework depends on a
+> prerelease of one of its own packages, and uv skips those by default.
 
 `krun.instrument(client)` attaches directly to the client's own
 `function_middleware` list. **Do not** use

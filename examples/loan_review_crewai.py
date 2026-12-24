@@ -21,6 +21,8 @@ import os
 
 # CrewAI sends usage telemetry unless this is set before it is imported.
 os.environ.setdefault("CREWAI_DISABLE_TELEMETRY", "true")
+# Without this, CrewAI stops after each run to ask whether to upload a trace.
+os.environ.setdefault("CREWAI_TRACING_ENABLED", "false")
 
 from crewai import Agent, BaseLLM, Crew, Process, Task
 from crewai.tools import tool
